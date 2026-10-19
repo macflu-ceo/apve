@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { DAILY_LIMIT, kstMidnight } from "@/lib/ai/quota";
+import { DEFAULT_DAILY_LIMIT, kstMidnight } from "@/lib/ai/quota";
 
 export const dynamic = "force-dynamic";
 
@@ -32,9 +32,15 @@ export default async function AdminAiImages() {
       .map(async (u) => {
         const p = await prisma.partner.findUnique({
           where: { id: u.partnerId! },
-          select: { name: true, username: true },
+          select: { name: true, username: true, aiDailyLimit: true, aiCredits: true },
         });
-        return { name: p?.name ?? "-", username: p?.username ?? "-", count: u._count.partnerId };
+        return {
+          name: p?.name ?? "-",
+          username: p?.username ?? "-",
+          count: u._count.partnerId,
+          limit: p?.aiDailyLimit ?? DEFAULT_DAILY_LIMIT,
+          credits: p?.aiCredits ?? 0,
+        };
       })
   );
 
@@ -45,7 +51,9 @@ export default async function AdminAiImages() {
         <p className="text-sm text-sub">
           회원이 생성한 AI 이미지입니다. <b>쇼핑몰에는 노출되지 않으며</b> 회원 본인 다운로드용입니다.
           <br />
-          제한: 1인 하루 {DAILY_LIMIT}장 (한국시간 자정 초기화) · 소진 후 1시간당 1장
+          제한: 기본 1인 하루 {DEFAULT_DAILY_LIMIT}장 (한국시간 자정 초기화, 남은 분량은 소멸) · 다 쓰면 충전분에서 차감 ·
+          둘 다 없으면 1시간당 1장.{" "}
+          <b>회원별 일일 부여량·충전량은 회원 관리의 &lsquo;AI 한도&rsquo;에서 조정</b>합니다.
         </p>
       </div>
 
@@ -68,8 +76,9 @@ export default async function AdminAiImages() {
               {heavy.map((h) => (
                 <div key={h.username} className="flex justify-between">
                   <span>{h.name} <span className="text-xs text-sub">@{h.username}</span></span>
-                  <span className={`font-bold ${h.count >= DAILY_LIMIT ? "text-red-500" : "text-brand"}`}>
-                    {h.count}/{DAILY_LIMIT}
+                  <span className={`font-bold ${h.count >= h.limit ? "text-red-500" : "text-brand"}`}>
+                    {h.count}/{h.limit}
+                    {h.credits > 0 && <span className="ml-1 text-xs font-normal text-sub">충전 {h.credits}</span>}
                   </span>
                 </div>
               ))}

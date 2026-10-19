@@ -122,6 +122,29 @@ export async function rejectSettlement(id: string, reason: string) {
   return { ok: true, message: "반려 처리되었습니다." };
 }
 
+/** AI 이미지 일일 부여량 변경 — 매일 자정 갱신되고 남은 분량은 소멸한다 */
+export async function setAiDailyLimit(id: string, limit: number) {
+  const n = Math.floor(Number(limit));
+  if (!Number.isFinite(n) || n < 0 || n > 999) return { ok: false, message: "0~999 사이로 입력해주세요." };
+  await prisma.partner.update({ where: { id }, data: { aiDailyLimit: n } });
+  revalidatePath("/admin/partners");
+  return { ok: true, message: `일일 부여량을 ${n}장으로 변경했습니다.` };
+}
+
+/** AI 이미지 누적 충전량 가감 — 소멸하지 않고 일일 분량 소진 후 차감된다 */
+export async function addAiCredits(id: string, delta: number) {
+  const d = Math.floor(Number(delta));
+  if (!Number.isFinite(d) || d === 0) return { ok: false, message: "충전/차감할 수량을 입력해주세요." };
+
+  const p = await prisma.partner.findUnique({ where: { id }, select: { aiCredits: true } });
+  if (!p) return { ok: false, message: "회원을 찾을 수 없습니다." };
+
+  const next = Math.max(0, p.aiCredits + d); // 음수로 내려가지 않게
+  await prisma.partner.update({ where: { id }, data: { aiCredits: next } });
+  revalidatePath("/admin/partners");
+  return { ok: true, message: `충전 잔여 ${next}장` };
+}
+
 /** 파트너 활성/비활성 토글 */
 export async function togglePartnerActive(id: string, active: boolean) {
   await prisma.partner.update({ where: { id }, data: { active } });

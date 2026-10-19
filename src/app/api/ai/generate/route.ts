@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { parseList } from "@/lib/format";
 import { getSessionPartner } from "@/lib/auth";
 import { generateProductImage } from "@/lib/ai/imagegen";
-import { getQuota } from "@/lib/ai/quota";
+import { getQuota, consumeOne } from "@/lib/ai/quota";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -58,6 +58,10 @@ export async function POST(req: Request) {
       contentType: gen.mime,
       ...(blobToken ? { token: blobToken } : {}),
     });
+
+    // 사용 처리 — 오늘 부여량이 남았으면 그걸 쓰고, 없으면 충전분에서 차감.
+    // 사용량을 TryOnImage 개수로 세므로 반드시 레코드 생성 전에 호출한다.
+    await consumeOne(partner.id);
 
     // 생성 이력 저장 (상품 이미지로는 등록하지 않음 — 쇼핑몰 미노출)
     await prisma.tryOnImage.create({

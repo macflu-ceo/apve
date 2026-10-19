@@ -7,7 +7,9 @@ import SettlementApproveRow from "./SettlementApproveRow";
 import ForceDeleteButton from "./ForceDeleteButton";
 import GradeSelect from "./GradeSelect";
 import SettlementCell from "./SettlementCell";
+import AiQuotaCell from "./AiQuotaCell";
 import { decryptSensitive, maskResidentNo, maskAccount } from "@/lib/crypto";
+import { kstMidnight } from "@/lib/ai/quota";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +73,9 @@ type Row = {
   gradeName: string;
   settlementStatus: string;
   aiCount: number;
+  aiDailyLimit: number;
+  aiCredits: number;
+  aiUsedToday: number;
   linkCount: number;
   saleCount: number;
   commission: number;
@@ -209,6 +214,13 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
   const normalName = grades.find((g) => g.systemKey === "normal")?.name ?? "일반";
 
   const aiMap = new Map(aiAgg.map((r) => [r.partnerId, r._count._all]));
+  // 오늘(KST) 사용량 — 소멸성 일일 분량이 얼마나 남았는지 보여주려고 별도 집계
+  const aiTodayAgg = await prisma.tryOnImage.groupBy({
+    by: ["partnerId"],
+    _count: { _all: true },
+    where: { createdAt: { gte: kstMidnight() } },
+  });
+  const aiTodayMap = new Map(aiTodayAgg.map((r) => [r.partnerId, r._count._all]));
   const linkMap = new Map(linkAgg.map((r) => [r.partnerId, r._count._all]));
   const saleMap = new Map(saleAgg.map((r) => [r.partnerId, r]));
   const saleTotalMap = new Map(saleTotalAgg.map((r) => [r.partnerId, r._count._all]));
@@ -246,6 +258,9 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
           : firstName,
       settlementStatus: p.settlementStatus,
       aiCount: aiMap.get(p.id) ?? 0,
+      aiDailyLimit: p.aiDailyLimit,
+      aiCredits: p.aiCredits,
+      aiUsedToday: aiTodayMap.get(p.id) ?? 0,
       linkCount: linkMap.get(p.id) ?? 0,
       saleCount: s?._count._all ?? 0,
       commission: s?._sum.commission ?? 0,
@@ -459,6 +474,7 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
                 <th className="whitespace-nowrap px-2 py-2 text-left font-normal">최근기기</th>
                 <Th k="pushOn" label="푸시" />
                 <Th k="aiCount" label="AI 이미지" right />
+                <th className="whitespace-nowrap px-2 py-2 text-left font-normal">AI 한도</th>
                 <Th k="linkCount" label="코드 생성" right />
                 <Th k="saleCount" label="판매" right />
                 <Th k="commission" label="수수료" right />
@@ -469,7 +485,7 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={22} className="py-8 text-center text-sub">
+                  <td colSpan={23} className="py-8 text-center text-sub">
                     조건에 맞는 회원이 없습니다.
                   </td>
                 </tr>
@@ -552,6 +568,14 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
                     )}
                   </td>
                   <td className="text-right tabular-nums">{p.aiCount.toLocaleString()}</td>
+                  <td>
+                    <AiQuotaCell
+                      partnerId={p.id}
+                      dailyLimit={p.aiDailyLimit}
+                      credits={p.aiCredits}
+                      usedToday={p.aiUsedToday}
+                    />
+                  </td>
                   <td className="text-right tabular-nums">{p.linkCount.toLocaleString()}</td>
                   <td className="text-right tabular-nums">{p.saleCount.toLocaleString()}</td>
                   <td className="whitespace-nowrap text-right font-semibold tabular-nums text-brand">
@@ -593,6 +617,7 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
                   <td></td>
                   <td></td>
                   <td className="text-right tabular-nums">{sum.aiCount.toLocaleString()}</td>
+                  <td></td>
                   <td className="text-right tabular-nums">{sum.linkCount.toLocaleString()}</td>
                   <td className="text-right tabular-nums">{sum.saleCount.toLocaleString()}</td>
                   <td className="whitespace-nowrap text-right tabular-nums text-brand">{won(sum.commission)}</td>

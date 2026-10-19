@@ -46,7 +46,7 @@ export default function AiImageStudio({ goodsNo }: { goodsNo: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [img, setImg] = useState<string | null>(null);
-  const [quota, setQuota] = useState<{ used: number; limit: number; remaining: number; message: string } | null>(null);
+  const [quota, setQuota] = useState<{ used: number; limit: number; remaining: number; credits: number; message: string } | null>(null);
 
   const [opt, setOpt] = useState({
     gender: "여성",
@@ -122,6 +122,12 @@ export default function AiImageStudio({ goodsNo }: { goodsNo: string }) {
             <p className="text-center text-xs text-sub">
               오늘 {quota.used}/{quota.limit}장 사용
               {quota.remaining > 0 ? ` · ${quota.remaining}장 남음` : ""}
+              {quota.credits > 0 && (
+                <>
+                  {" · "}
+                  <b className="text-brand">충전 {quota.credits}장</b>
+                </>
+              )}
             </p>
           )}
           {err && <p className="text-sm text-red-600">{err}</p>}
