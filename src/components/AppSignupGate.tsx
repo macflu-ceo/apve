@@ -65,7 +65,7 @@ export default function AppSignupGate({ loggedIn }: { loggedIn: boolean }) {
         <p className="mt-4 text-[14px] leading-relaxed text-white/85">
           가입하면 <b className="text-[#FFE9A8]">판매 코드가 즉시 발급</b>되고
           <br />
-          첫 판매는 <b className="text-[#FFE9A8]">수수료 20%</b>를 드려요.
+          공유한 상품이 팔릴 때마다 <b className="text-[#FFE9A8]">수수료</b>를 드려요.
         </p>
 
         <button

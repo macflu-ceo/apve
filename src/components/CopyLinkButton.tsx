@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-/** 현재 도메인 기준 절대 URL(origin + path)을 클립보드에 복사 */
+/** 링크 복사 — path가 http(s)로 시작하면 그대로, 아니면 현재 도메인을 붙인다 */
 export default function CopyLinkButton({
   path,
   label = "링크 복사",
@@ -15,7 +15,11 @@ export default function CopyLinkButton({
   const [copied, setCopied] = useState(false);
 
   async function copy() {
-    const url = typeof window !== "undefined" ? window.location.origin + path : path;
+    const url = /^https?:\/\//.test(path)
+      ? path
+      : typeof window !== "undefined"
+        ? window.location.origin + path
+        : path;
     try {
       await navigator.clipboard.writeText(url);
     } catch {

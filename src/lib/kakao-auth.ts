@@ -8,6 +8,7 @@ import { getPlatform } from "@/lib/platform";
 import { createGodoAgent } from "@/lib/godomall/agent";
 import { alertSignup } from "@/lib/report/alerts";
 import { TERMS_VERSION } from "@/lib/terms";
+import { readReferralCookie, resolveConcierge } from "@/lib/referral";
 
 const TOKEN_URL = "https://kauth.kakao.com/oauth/token";
 const ME_URL = "https://kapi.kakao.com/v2/user/me";
@@ -94,14 +95,23 @@ export async function kakaoSignInOrUp(p: KakaoProfile): Promise<{ ok: true; crea
     if (age < 14) return { ok: false, reason: "age" };
   }
 
+  // 초대 링크로 들어온 경우 담당 컨시어지 (가입 시점에만 귀속된다)
+  const inviter = await resolveConcierge(readReferralCookie());
+
   const existing = await prisma.partner.findUnique({ where: { kakaoId: p.kakaoId } });
   if (existing) {
     if (existing.status === "rejected" || !existing.active) return { ok: false, reason: "blocked" };
+    // 이미 담당이 있는 회원은 링크를 타고 와도 바뀌지 않는다. 담당이 없던 기존 회원만 이때 묶인다.
+    const attach =
+      inviter && !existing.referrerId && inviter.id !== existing.id
+        ? { referrerId: inviter.id, referredAt: new Date() }
+        : {};
     await prisma.partner.update({
       where: { id: existing.id },
       data: {
         lastLoginAt: new Date(),
         loginCount: { increment: 1 },
+        ...attach,
         // 심사 통과 후 처음 받은 실명·전화번호로 빈칸 보완
         ...(p.name && (existing.name === existing.username || !existing.verified) ? { name: p.name, verified: true } : {}),
         ...(p.phone && !existing.phone ? { phone: p.phone } : {}),
@@ -126,6 +136,8 @@ export async function kakaoSignInOrUp(p: KakaoProfile): Promise<{ ok: true; crea
       code: await generatePartnerCode(),
       lastLoginAt: now,
       loginCount: 1,
+      referrerId: inviter?.id ?? null,
+      referredAt: inviter ? now : null,
       termsAgreedAt: now,
       agreementsJson: JSON.stringify({
         version: TERMS_VERSION,

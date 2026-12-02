@@ -404,7 +404,7 @@ export type AppCtaRow = { source: string; label: string; impressions: number; cl
 const CTA_LABELS: Record<string, string> = {
   topbar: "상단 앱설치 바",
   sideqr: "데스크톱 사이드 QR",
-  upsell: "수수료 20%↑ 버튼",
+  upsell: "상품 상세 앱 유도 버튼",
   codelimit: "코드복사 한도 도달",
   pop5: "행동 5회 팝업",
   pop20: "행동 20회 팝업",
@@ -443,10 +443,8 @@ export type AppFunnel = {
   ctaImpressions: number; // 앱 유도를 본 고유 방문자
   ctaClicks: number;      // 앱 유도를 클릭한 고유 방문자
   appVisitors: number;    // 실제 앱으로 접속한 고유 방문자
-  installs: number;       // 앱 설치 보상(첫 앱 로그인) 지급 수 = 전환 완료
+  installs: number;       // 푸시토큰 발급 수(= 앱 실제 설치) = 전환 완료
 };
-
-const APP_INSTALL_REASON = "앱 설치 보상";
 
 export async function getAppConversionFunnel(from: string, to: string): Promise<AppFunnel> {
   const [ctaRows, appRows, installs] = await Promise.all([
@@ -459,8 +457,8 @@ export async function getAppConversionFunnel(from: string, to: string): Promise<
     prisma.$queryRaw<{ n: bigint }[]>`
       SELECT COUNT(DISTINCT COALESCE("partnerId", "visitorId")) AS n FROM "Visit"
       WHERE platform = 'app' AND day >= ${from} AND day <= ${to}`,
-    prisma.rewardVoucher.count({
-      where: { reason: APP_INSTALL_REASON, createdAt: { gte: kstStart(from), lte: kstEnd(to) } },
+    prisma.pushToken.count({
+      where: { createdAt: { gte: kstStart(from), lte: kstEnd(to) } },
     }),
   ]);
   const c = ctaRows[0] ?? { impressions: 0n, clicks: 0n };

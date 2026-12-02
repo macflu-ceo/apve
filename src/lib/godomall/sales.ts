@@ -6,6 +6,7 @@
 // code(salesAgentCode) 기준으로 파트너에 귀속시키고, 수수료는 파트너 '등급'의 %로 계산한다.
 
 import { prisma } from "@/lib/db";
+import { getMarginPercent } from "@/lib/pricing";
 import { getPartnerGrade } from "@/lib/grade";
 import { boostFromWindows } from "@/lib/timesale";
 import { alertSale } from "@/lib/report/alerts";
@@ -90,6 +91,8 @@ export interface SyncResult {
  */
 export async function syncConciergeSales(from: string, to: string): Promise<SyncResult> {
   const rows = await fetchConciergeSales(from, to, { scope: "all" });
+  // 수수료는 공급가 기준이라 판매가에서 마진을 걷어내야 한다. 동기화 내내 같은 값을 쓴다.
+  const marginPercent = await getMarginPercent();
 
   const result: SyncResult = {
     fetched: rows.length,
@@ -144,7 +147,8 @@ export async function syncConciergeSales(from: string, to: string): Promise<Sync
     const effRate = percent + boost;
 
     const amount = Math.round(row.amount ?? 0);
-    const commission = row.settleStatus === "canceled" ? 0 : Math.round((amount * effRate) / 100);
+    // 요율은 공급가 기준 — 판매가에서 마진을 걷어내고 계산한다 (110만·마진10%·7% → 7만원)
+    const commission = row.settleStatus === "canceled" ? 0 : Math.round((amount * effRate) / (100 + marginPercent));
     if (row.settleStatus === "canceled") result.canceled++;
 
     const syncKey = `${row.orderNo}|${row.goodsNo}|${row.optionName ?? ""}`;

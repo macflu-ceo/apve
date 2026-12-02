@@ -40,7 +40,6 @@ const ADMIN_GROUPS = [
       { href: "/admin/push", label: "앱 푸시" },
       { href: "/admin/community", label: "커뮤니티 관리" },
       { href: "/admin/community-reports", label: "커뮤니티 신고·처리" },
-      { href: "/admin/rewards", label: "리뷰·홍보 인증(보상)" },
       { href: "/admin/posts", label: "공지/가이드(게시판)" },
     ],
   },

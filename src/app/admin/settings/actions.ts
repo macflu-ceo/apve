@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
+import { clearMarginCache } from "@/lib/pricing";
 
 export async function updateSettings(formData: FormData) {
   const interval = Math.max(1, Math.min(60, Number(formData.get("bannerInterval") ?? 3) || 3));
@@ -26,13 +27,14 @@ export async function updateSettings(formData: FormData) {
     appIosUrl: str("appIosUrl"),
     appAndroidUrl: str("appAndroidUrl"),
     appLandingUrl: str("appLandingUrl"),
-    appBoostPercent: Math.max(0, Math.min(50, Number(formData.get("appBoostPercent") ?? 0) || 0)),
     webDailyCodeLimit: Math.max(0, Math.min(999, Number(formData.get("webDailyCodeLimit") ?? 3) || 0)),
     appSplashUrl: str("appSplashUrl"),
     offlineTitle: str("offlineTitle"),
     offlineMessage: str("offlineMessage"),
     pushOnSale: formData.get("pushOnSale") === "on",
+    priceMarginPercent: Math.max(0, Math.min(200, Number(formData.get("priceMarginPercent") ?? 10) || 0)),
   };
+  clearMarginCache(); // 다음 수집부터 바로 새 비율이 먹도록
   await prisma.siteSetting.upsert({
     where: { id: "main" },
     update: data,

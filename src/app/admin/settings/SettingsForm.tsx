@@ -12,6 +12,7 @@ type S = {
   contact: string | null;
   footerNote: string;
   bannerInterval: number;
+  priceMarginPercent: number;
   ceo: string | null;
   mailOrderNo: string | null;
   address: string | null;
@@ -23,7 +24,6 @@ type S = {
   appIosUrl: string | null;
   appAndroidUrl: string | null;
   appLandingUrl: string | null;
-  appBoostPercent: number;
   webDailyCodeLimit: number;
   appSplashUrl: string | null;
   offlineTitle: string | null;
@@ -139,15 +139,32 @@ export default function SettingsForm({ setting }: { setting: S }) {
             <label className="text-sm font-medium">PC용 랜딩(QR) 링크</label>
             <input name="appLandingUrl" defaultValue={setting.appLandingUrl ?? ""} placeholder="https://cashboutique.co.kr/app" className="field mt-1" />
           </div>
-          <div>
-            <label className="text-sm font-medium">앱 전용 첫판매 프리미엄(%p)</label>
-            <input name="appBoostPercent" type="number" min={0} max={50} defaultValue={setting.appBoostPercent} className="field mt-1 w-32" />
-            <p className="mt-1 text-xs text-sub">
-              <b>첫구매 등급</b>에만 적용. 앱은 원요율(현재 20%) 그대로, <b>웹은 이만큼 낮게</b> 지급됩니다.
-              <br />
-              예) 10 입력 → 웹 첫판매 10% / 앱 첫판매 20%. 웹 상세페이지엔 "앱에서 올리기" 버튼이 뜹니다. <b>0이면 웹·앱 동일(미적용)</b>.
-            </p>
-          </div>
+        </div>
+      </div>
+
+      <div className="border-t border-line pt-4">
+        <div className="mb-1 text-sm font-bold">💰 단일가 정책</div>
+        <p className="mb-3 text-xs text-sub">
+          고도몰에 올라온 가격을 공급가로 보고 마진을 붙인 값이 판매가입니다. 전 회원에게 똑같이 적용되며,
+          컨시어지 링크로 들어왔는지에 따라 달라지지 않습니다.
+        </p>
+        <div>
+          <label className="text-sm font-medium">단일가 마진율 (%)</label>
+          <input
+            name="priceMarginPercent"
+            type="number"
+            min={0}
+            max={200}
+            defaultValue={setting.priceMarginPercent}
+            className="field mt-1 w-32"
+          />
+          <p className="mt-1 text-xs text-sub">
+            공급가 위에 이만큼 붙여 등록합니다. 예) 10 입력 → 공급가 100만원 상품이 <b>110만원</b>.
+            <br />
+            이 마진에서 컨시어지 수수료가 나갑니다. 수수료율은 <b>회원 등급</b>에서 따로 잡습니다.
+            <br />
+            바꾼 값은 <b>다음 상품 수집부터</b> 반영됩니다. 이미 등록된 가격은 야간 갱신 때 새 마진으로 덮입니다.
+          </p>
         </div>
       </div>
 

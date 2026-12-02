@@ -44,7 +44,16 @@ const AGES = ["20대", "30대", "40대", "50대+"];
 const GENDERS = ["여성", "남성"];
 const BUDGETS = ["100만원 이하", "100~300만원", "300~500만원", "500만원 이상"];
 
-export default function RecommendSheet({ slug, conciergeName }: { slug: string; conciergeName: string }) {
+export default function RecommendSheet({
+  slug,
+  conciergeName,
+  inviteCode,
+}: {
+  slug: string;
+  conciergeName: string;
+  /** 컨시어지 코드 — 있으면 VIP몰 가입 신청 줄이 함께 뜬다 */
+  inviteCode?: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState(false);
   const [pending, start] = useTransition();
@@ -120,6 +129,17 @@ export default function RecommendSheet({ slug, conciergeName }: { slug: string; 
     <>
       {/* 하단 고정 CTA */}
       <div className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-[430px] bg-gradient-to-t from-white via-white/95 to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6">
+        {inviteCode && (
+          <a
+            href={`https://viaelite.co.kr/member/join.php?code=${inviteCode}`}
+            target="_blank"
+            rel="noopener"
+            className="mb-2 flex items-center justify-between rounded-2xl border border-[#4A60FF]/30 bg-white px-4 py-3 text-[13px] font-bold text-[#4A60FF] shadow-[0_4px_14px_rgba(20,30,80,.08)] active:scale-[0.99]"
+          >
+            <span>비아엘리떼 VIP몰 회원가입</span>
+            <span aria-hidden>→</span>
+          </a>
+        )}
         <button
           onClick={() => setOpen(true)}
           className="w-full rounded-2xl bg-[#4A60FF] py-4 text-[16px] font-extrabold text-white shadow-[0_10px_28px_rgba(74,96,255,.4)] active:scale-[0.98]"

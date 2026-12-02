@@ -7,7 +7,7 @@ import { scrapeProduct } from "@/lib/godomall/scrape";
 import { fetchStockOne, toSizeStock } from "@/lib/godomall/stock";
 import { extractGoodsNo } from "@/lib/godomall/link";
 import { parseSeason } from "@/lib/season";
-import { conciergePrice } from "@/lib/pricing";
+import { retailPrice } from "@/lib/pricing";
 import { canonicalizeBrand } from "@/lib/brand";
 
 /** goodsNo → 고도몰 상품 상세 URL */
@@ -81,7 +81,7 @@ export async function upsertFromUrl(url: string): Promise<{ goodsNo: string; nam
     category: s.category,
     season: parseSeason(s.name),
     listPrice: s.listPrice,
-    salePrice: conciergePrice(s.salePrice), // 원본가에서 5% 낮춰 등록
+    salePrice: await retailPrice(s.salePrice), // 고도몰 공급가 + 마진 = 단일 판매가
 
     stock,
     sizesJson: JSON.stringify(sizes),

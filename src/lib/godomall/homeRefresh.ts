@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { fetchCatalog, fetchCatalogByGoodsNos } from "@/lib/godomall/catalog";
 import { importGoodsNos, goodsViewUrl } from "@/lib/godomall/import";
 import { scrapeProduct } from "@/lib/godomall/scrape";
-import { conciergePrice } from "@/lib/pricing";
+import { applyMargin, getMarginPercent } from "@/lib/pricing";
 
 const BRANDS: { name: string; tier: number }[] = [
   ...["Gucci","Prada","Celine","Dior","Bottega Veneta","Saint Laurent","Balenciaga","Fendi","Valentino","Givenchy","Burberry","Miu Miu","Loro Piana","Versace","Ferragamo","Moncler","Tom Ford","Alexander McQueen","Max Mara","Chloe","Dolce & Gabbana","Zegna"].map((name) => ({ name, tier: 0 })),
@@ -244,6 +244,8 @@ export async function runHomeRefresh(opts: { commit: boolean; injectNew: boolean
   const t0 = Date.now();
   const log = opts.log ?? (() => {});
   const newLimit = opts.newLimit ?? NEW_LIMIT_DEFAULT;
+  // 단일가 마진율은 이 실행 내내 같은 값을 쓴다 (수천 건 루프에서 설정을 매번 읽지 않도록)
+  const marginPercent = await getMarginPercent();
 
   log("① 카탈로그 수집…");
   const { map: pool, failed: poolFailed } = await collectPool();
@@ -290,7 +292,7 @@ export async function runHomeRefresh(opts: { commit: boolean; injectNew: boolean
     const offShelf = e ? e.display === false || e.selling === false : false;
     // 대표 이미지 없는 상품은 재입고돼도 노출 제외 (연동 제외 정책)
     const willActive = firstImageUrl(p.imagesJson) != null && !(it.soldOut || it.stock <= 0 || offShelf);
-    const newSale = it.sellPrice > 0 ? conciergePrice(it.sellPrice) : p.salePrice;
+    const newSale = it.sellPrice > 0 ? applyMargin(it.sellPrice, marginPercent) : p.salePrice;
     const newList = it.listPrice > 0 ? it.listPrice : p.listPrice;
     const changed = p.active !== willActive || p.stock !== it.stock || p.salePrice !== newSale || p.listPrice !== newList;
     if (changed) {

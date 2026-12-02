@@ -6,9 +6,12 @@ import { getPartnerGrade } from "@/lib/grade";
 import LoginPromptButton from "@/components/auth/LoginPromptButton";
 import SettlementForm from "./SettlementForm";
 import NicknameEditor from "./NicknameEditor";
-import RewardSubmitBox from "./RewardSubmitBox";
 import DeleteAccountButton from "./DeleteAccountButton";
+import CopyLinkButton from "@/components/CopyLinkButton";
 import { SETTLEMENT_POLICY } from "@/lib/terms";
+
+/** 비아엘리떼 VIP몰(고도몰) 주소 */
+const VIP_MALL_URL = "https://viaelite.co.kr";
 
 export const dynamic = "force-dynamic";
 
@@ -34,26 +37,15 @@ export default async function MyPage() {
   const isConcierge = partner.conciergeNo != null; // 컨시어지 자격(수수료 등급과 별개)
   const myGrade = isApproved ? await getPartnerGrade(partner.id) : null;
   const autoGrade = isApproved ? myGrade?.name ?? "어필리에이터" : "승인대기중";
-  // 컨시어지면 분류를 '컨시어지'로 표시(첫구매 20% 커미션은 그대로 적용)
+  // 컨시어지면 분류를 '컨시어지'로 표시(수수료 등급과 별개)
   const grade = isConcierge ? "컨시어지" : autoGrade;
   // 컨시어지이거나 커스텀 등급이면 가입 CTA 대신 현재 상태를 보여준다
   const isUpgraded = isConcierge || (isApproved && !!myGrade && myGrade.systemKey == null);
 
-  const [links, sales, vouchers] = await Promise.all([
+  const [links, sales] = await Promise.all([
     prisma.issuedLink.findMany({ where: { partnerId: partner.id }, include: { product: true }, orderBy: { createdAt: "desc" } }),
     prisma.sale.findMany({ where: { partnerId: partner.id }, orderBy: { orderedAt: "desc" } }),
-    prisma.rewardVoucher.findMany({ where: { partnerId: partner.id }, orderBy: { createdAt: "desc" } }),
   ]);
-  const submissions = isApproved
-    ? await prisma.rewardSubmission.findMany({ where: { partnerId: partner.id }, orderBy: { createdAt: "desc" }, take: 10 })
-    : [];
-  // 바우처에 적용된 상품명 매핑
-  const vProductIds = [...new Set(vouchers.map((v) => v.productId).filter(Boolean) as string[])];
-  const vProducts = vProductIds.length
-    ? await prisma.product.findMany({ where: { id: { in: vProductIds } }, select: { id: true, name: true } })
-    : [];
-  const vProductName = new Map(vProducts.map((p) => [p.id, p.name]));
-  const vAvail = vouchers.filter((v) => v.status === "available").length;
   // 매출·수익은 취소/반품 제외
   const validSales = sales.filter((s) => s.status !== "canceled");
   const totalAmount = validSales.reduce((s, x) => s + x.amount, 0);
@@ -110,6 +102,31 @@ export default async function MyPage() {
           </div>
           <span className="shrink-0 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-white">등록하기 ↓</span>
         </a>
+      )}
+
+      {/* VIP몰 가입 링크 — 비아엘리떼(고도몰) 가입 폼으로 내 코드를 달고 보낸다 */}
+      {isApproved && partner.code && (
+        <section className="rounded-xl2 border border-line p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-sm font-extrabold">VIP몰 가입 링크</div>
+            <span className="shrink-0 text-xs text-sub">
+              내 코드 <b className="text-brand">{partner.code}</b>
+            </span>
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-ink/60">
+            고객에게 이 링크를 보내 비아엘리떼 VIP몰에 가입시키세요. 이 링크로 들어온 고객의 주문은 나에게 귀속됩니다.
+          </p>
+          <div className="mt-3 flex items-center gap-2">
+            <code className="min-w-0 flex-1 truncate rounded-lg bg-brandsoft px-3 py-2.5 text-xs">
+              viaelite.co.kr/member/join.php?code={partner.code}
+            </code>
+            <CopyLinkButton
+              path={`${VIP_MALL_URL}/member/join.php?code=${partner.code}`}
+              label="가입 링크 복사"
+              className="shrink-0 rounded-lg bg-brand px-3.5 py-2.5 text-xs font-extrabold text-white"
+            />
+          </div>
+        </section>
       )}
 
       {/* 커뮤니티 닉네임 (최초 1회 변경) */}
@@ -187,58 +204,6 @@ export default async function MyPage() {
             />
           </div>
 
-          {/* 리뷰·홍보 인증 → 20% 바우처 */}
-          <RewardSubmitBox
-            submissions={submissions.map((s) => ({
-              id: s.id,
-              type: s.type,
-              status: s.status,
-              createdAt: new Date(s.createdAt.getTime() + 9 * 3600_000).toISOString().slice(5, 10),
-            }))}
-          />
-
-          {/* 20% 보상 바우처 (항상 표시) */}
-          <section>
-            <h2 className="mb-1 text-lg font-semibold">⭐ 내 20% 바우처</h2>
-            <p className="mb-3 text-xs text-sub">
-              인증 보상으로 받은 20% 바우처입니다. 원하는 상품 상세에서 <b>적용</b>하면 그 상품 <b>최초 판매 1건</b>에 20%가 적용돼요.
-            </p>
-            <div className="mb-2 rounded-xl2 bg-amber-50 p-3 text-sm ring-1 ring-amber-200">
-              사용 가능: <b className="text-amber-700">{vAvail}개</b>
-              {vAvail > 0 ? (
-                <span className="text-amber-700/80"> · 상품 상세페이지에서 적용하세요</span>
-              ) : (
-                <span className="text-amber-700/80"> · 위에서 리뷰·홍보 인증을 제출하면 받을 수 있어요</span>
-              )}
-            </div>
-            {vouchers.length > 0 && (
-              <ul className="space-y-1.5">
-                {vouchers.map((v) => {
-                  const label =
-                    v.status === "available"
-                      ? { t: "사용 가능", c: "bg-emerald-100 text-emerald-700" }
-                      : v.status === "applied"
-                        ? { t: "적용 중", c: "bg-amber-100 text-amber-700" }
-                        : { t: "사용 완료", c: "bg-line text-sub" };
-                  return (
-                    <li key={v.id} className="card flex items-center justify-between gap-2 p-3 text-sm">
-                      <div className="min-w-0">
-                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${label.c}`}>{label.t}</span>
-                        <span className="ml-2 text-xs text-sub">{v.reason}</span>
-                        {v.productId && (
-                          <div className="mt-0.5 truncate text-xs">
-                            → {vProductName.get(v.productId) ?? "상품"}
-                            {v.status === "used" && <span className="ml-1 font-bold text-amber-700">20% 적용됨</span>}
-                          </div>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
           {/* 판매내역 */}
           <section>
             <h2 className="mb-3 text-lg font-semibold">판매내역</h2>
@@ -270,9 +235,6 @@ export default async function MyPage() {
                           <td className="whitespace-nowrap text-right tabular-nums">{won(s.amount)}</td>
                           <td className="whitespace-nowrap text-right font-semibold tabular-nums text-brand">
                             {s.status === "canceled" ? "-" : won(s.commission)}
-                            {s.boost20 && (
-                              <span className="ml-1 rounded bg-amber-100 px-1 py-0.5 text-[10px] font-bold text-amber-700">20%</span>
-                            )}
                           </td>
                           <td className={`whitespace-nowrap text-xs font-bold ${st.cls}`}>{st.label}</td>
                         </tr>

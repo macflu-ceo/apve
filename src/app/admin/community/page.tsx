@@ -27,7 +27,6 @@ export default async function AdminCommunity() {
     author: displayAuthor(p.partner),
     hidden: p.hidden,
     pinned: p.pinned,
-    rewarded: p.rewarded,
     hasImage: !!p.imagesJson,
     createdAt: fmt(p.createdAt),
   }));
@@ -36,7 +35,7 @@ export default async function AdminCommunity() {
     <div>
       <h1 className="mb-1 text-2xl font-bold">커뮤니티 관리</h1>
       <p className="mb-6 text-sm text-sub">
-        커뮤니티 <b>카테고리</b>를 추가/숨김하고, 회원 글을 고정·숨김합니다. (리뷰·홍보 인증은 <b>인증 보상</b> 메뉴에서 확인)
+        커뮤니티 <b>카테고리</b>를 추가/숨김하고, 회원 글을 고정·숨김합니다.
       </p>
 
       <div className="mb-8">
@@ -52,7 +51,6 @@ export default async function AdminCommunity() {
             <thead className="bg-[#f7f6f4] text-left text-xs text-sub">
               <tr>
                 <th className="px-3 py-2">글</th>
-                <th className="px-3 py-2 text-center">보상</th>
                 <th className="px-3 py-2 text-right">관리</th>
               </tr>
             </thead>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getCompany } from "@/lib/company";
 import SignupKakao from "./SignupKakao";
+import { currentInviter } from "@/lib/referral";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +47,7 @@ const STEPS = [
 
 export default async function SignupPage() {
   const COMPANY = await getCompany();
+  const inviter = await currentInviter();
 
   return (
     <div className="px-4 py-8">
@@ -56,13 +58,30 @@ export default async function SignupPage() {
         서비스이므로 가입 시 받은 정보로 본인 확인 절차를 거칩니다.
       </p>
 
-      {/* ① 카카오 가입 */}
+      {/* ① 카카오 가입 (초대 쿠키가 있으면 추천 컨시어지를 함께 표시) */}
       <section className="mt-7 rounded-xl2 border border-line p-5">
         <div className="flex items-center gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand text-[13px] font-extrabold text-white">1</span>
           <h2 className="text-base font-extrabold">카카오계정으로 회원가입</h2>
         </div>
-        <p className="mb-4 mt-1.5 pl-8 text-xs text-ink/60">아래 버튼을 누르면 회원가입이 진행됩니다.</p>
+
+        {inviter && (
+          <div className="mb-4 mt-3 flex items-center gap-3 rounded-xl2 bg-brandsoft px-4 py-3">
+            {inviter.avatarUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={inviter.avatarUrl} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+            ) : (
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-sm font-extrabold text-white">
+                {inviter.name.slice(0, 1)}
+              </span>
+            )}
+            <div className="min-w-0">
+              <div className="truncate text-sm font-extrabold">{inviter.name} 컨시어지의 초대로 가입합니다</div>
+              <p className="mt-0.5 text-xs text-ink/60">가입 후 {inviter.name} 컨시어지가 활동을 도와드립니다.</p>
+            </div>
+          </div>
+        )}
+        {!inviter && <div className="mt-3" />}
         <SignupKakao />
       </section>
 

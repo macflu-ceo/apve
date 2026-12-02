@@ -8,18 +8,15 @@ import { getSiteSetting } from "@/lib/settings";
 import { getViewerRate } from "@/lib/grade";
 import AppUpsellButton from "@/components/AppUpsellButton";
 import ProductCard from "@/components/ProductCard";
-import { getSessionPartner } from "@/lib/auth";
 import { activeBoostForProduct } from "@/lib/timesale";
 import SizeGuideModal from "@/components/SizeGuideModal";
 import ProductGallery from "@/components/ProductGallery";
 import { keepProductImages } from "@/lib/godomall/scrape";
 import { sizeSystem, sizeSystemLabel, displaySize, isOneSizeOnly } from "@/lib/sizeSystem";
-import { voucherCounts } from "@/lib/voucher";
 import CodeButton from "./CodeButton";
 import PriceNotice from "./PriceNotice";
 import AppBackButton from "@/components/AppBackButton";
 import AiImageStudio from "./AiImageStudio";
-import VoucherApplyButton from "./VoucherApplyButton";
 
 export const dynamic = "force-dynamic";
 
@@ -64,21 +61,6 @@ export default async function GoodsPage({ params }: { params: { goodsNo: string 
 
   // 상품 조회는 클라이언트 <Tracker>가 Visit(kind=product)로 기록한다(봇 필터 적용).
   // 서버 렌더마다 무조건 기록하던 방식(logProductView)은 봇 오염으로 폐기.
-  const viewer = await getSessionPartner();
-
-  // 20% 바우처 상태 (승인 회원만)
-  let voucher: { available: number; appliedHere: "applied" | "used" | null } | null = null;
-  if (viewer?.status === "approved") {
-    const [counts, here] = await Promise.all([
-      voucherCounts(viewer.id),
-      prisma.rewardVoucher.findFirst({
-        where: { partnerId: viewer.id, productId: product.id, status: { in: ["applied", "used"] } },
-        select: { status: true },
-      }),
-    ]);
-    voucher = { available: counts.available, appliedHere: (here?.status as "applied" | "used" | undefined) ?? null };
-  }
-
   const images = parseList(product.imagesJson);
   const galleryImages = keepProductImages(images); // 공통 배너·깨진 링크 제외 (기존 상품도 즉시 적용)
   const sizes = parseList(product.sizesJson);
@@ -341,15 +323,6 @@ export default async function GoodsPage({ params }: { params: { goodsNo: string 
 
         {/* 내 코드 만들기 */}
         <CodeButton goodsNo={product.goodsNo} productId={product.id} isConcierge={Boolean(concierge)} />
-
-        {/* 20% 보상 바우처 적용 */}
-        {voucher && (
-          <VoucherApplyButton
-            goodsNo={product.goodsNo}
-            available={voucher.available}
-            appliedHere={voucher.appliedHere}
-          />
-        )}
 
         {/* AI 이미지 생성 */}
         <AiImageStudio goodsNo={product.goodsNo} />

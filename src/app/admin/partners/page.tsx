@@ -83,9 +83,6 @@ type Row = {
   visits: number;        // 방문 횟수(세션)
   productViews: number;  // 상품 조회수
   lastVisitAt: Date | null;
-  vAvail: number;        // 20% 바우처 — 사용가능
-  vApplied: number;      // 적용중
-  vUsed: number;         // 사용완료
   cPosts: number;        // 커뮤니티 글 수
   cComments: number;     // 댓글 수
   cLikes: number;        // 누른 좋아요 수
@@ -118,7 +115,6 @@ const SORTERS: Record<string, (a: Row, b: Row) => number> = {
   saleCount: (a, b) => a.saleCount - b.saleCount,
   commission: (a, b) => a.commission - b.commission,
   visits: (a, b) => a.visits - b.visits,
-  vAvail: (a, b) => a.vAvail - b.vAvail,
   cPosts: (a, b) => a.cPosts - b.cPosts,
   productViews: (a, b) => a.productViews - b.productViews,
   lastVisitAt: (a, b) => (a.lastVisitAt?.getTime() ?? 0) - (b.lastVisitAt?.getTime() ?? 0),
@@ -162,7 +158,7 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
   const engFrom = basis === "activity" && from ? from : undefined;
   const engTo = basis === "activity" && to ? to : undefined;
 
-  const [partners, grades, aiAgg, linkAgg, saleAgg, saleTotalAgg, pendingList, engMap, voucherAgg, cPostAgg, cCommentAgg, cLikeAgg, appVisitAgg, pushAgg, lastPlatformRows] = await Promise.all([
+  const [partners, grades, aiAgg, linkAgg, saleAgg, saleTotalAgg, pendingList, engMap, cPostAgg, cCommentAgg, cLikeAgg, appVisitAgg, pushAgg, lastPlatformRows] = await Promise.all([
     prisma.partner.findMany({ where: partnerWhere }),
     listGrades(),
     prisma.tryOnImage.groupBy({
@@ -185,8 +181,6 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
     prisma.sale.groupBy({ by: ["partnerId"], _count: { _all: true } }),
     prisma.partner.findMany({ where: { active: true, settlementStatus: "submitted" }, orderBy: { settlementAgreedAt: "desc" } }),
     getPartnerEngagement(engFrom, engTo),
-    // 20% 바우처는 항상 전체 누적 (기간 무관)
-    prisma.rewardVoucher.groupBy({ by: ["partnerId", "status"], _count: { _all: true } }),
     // 커뮤니티 활동 (전체 누적)
     prisma.communityPost.groupBy({ by: ["partnerId"], _count: { _all: true } }),
     prisma.communityComment.groupBy({ by: ["partnerId"], _count: { _all: true } }),
@@ -224,18 +218,8 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
   const linkMap = new Map(linkAgg.map((r) => [r.partnerId, r._count._all]));
   const saleMap = new Map(saleAgg.map((r) => [r.partnerId, r]));
   const saleTotalMap = new Map(saleTotalAgg.map((r) => [r.partnerId, r._count._all]));
-  // 파트너별 바우처 상태 집계
-  const vMap = new Map<string, { avail: number; applied: number; used: number }>();
-  for (const r of voucherAgg) {
-    const cur = vMap.get(r.partnerId) ?? { avail: 0, applied: 0, used: 0 };
-    if (r.status === "available") cur.avail += r._count._all;
-    else if (r.status === "applied") cur.applied += r._count._all;
-    else if (r.status === "used") cur.used += r._count._all;
-    vMap.set(r.partnerId, cur);
-  }
 
   const rows: Row[] = partners.map((p) => {
-    const vc = vMap.get(p.id) ?? { avail: 0, applied: 0, used: 0 };
     const totalSaleCount = saleTotalMap.get(p.id) ?? 0;
     const s = saleMap.get(p.id);
     const eng = engMap.get(p.id);
@@ -268,9 +252,6 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
       visits: eng?.sessions ?? 0,
       productViews: eng?.productViews ?? 0,
       lastVisitAt: eng?.lastVisit ?? null,
-      vAvail: vc.avail,
-      vApplied: vc.applied,
-      vUsed: vc.used,
       cPosts: cPostMap.get(p.id) ?? 0,
       cComments: cCommentMap.get(p.id) ?? 0,
       cLikes: cLikeMap.get(p.id) ?? 0,
@@ -478,7 +459,6 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
                 <Th k="linkCount" label="코드 생성" right />
                 <Th k="saleCount" label="판매" right />
                 <Th k="commission" label="수수료" right />
-                <Th k="vAvail" label="20% 바우처" right />
                 <Th k="cPosts" label="커뮤니티" right />
               </tr>
             </thead>
@@ -581,17 +561,6 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
                   <td className="whitespace-nowrap text-right font-semibold tabular-nums text-brand">
                     {won(p.commission)}
                   </td>
-                  <td className="whitespace-nowrap text-right text-xs tabular-nums">
-                    {p.vAvail + p.vApplied + p.vUsed === 0 ? (
-                      <span className="text-sub">-</span>
-                    ) : (
-                      <span className="inline-flex gap-1">
-                        {p.vAvail > 0 && <span className="rounded bg-emerald-100 px-1 py-0.5 font-bold text-emerald-700">가능 {p.vAvail}</span>}
-                        {p.vApplied > 0 && <span className="rounded bg-amber-100 px-1 py-0.5 font-bold text-amber-700">적용 {p.vApplied}</span>}
-                        {p.vUsed > 0 && <span className="rounded bg-line px-1 py-0.5 text-sub">완료 {p.vUsed}</span>}
-                      </span>
-                    )}
-                  </td>
                   <td className="whitespace-nowrap text-right text-xs tabular-nums text-ink/70">
                     {p.cPosts + p.cComments + p.cLikes === 0 ? (
                       <span className="text-sub">-</span>
@@ -621,9 +590,6 @@ export default async function AdminPartners({ searchParams }: { searchParams: SP
                   <td className="text-right tabular-nums">{sum.linkCount.toLocaleString()}</td>
                   <td className="text-right tabular-nums">{sum.saleCount.toLocaleString()}</td>
                   <td className="whitespace-nowrap text-right tabular-nums text-brand">{won(sum.commission)}</td>
-                  <td className="text-right text-xs tabular-nums text-emerald-700">
-                    가능 {rows.reduce((s, r) => s + r.vAvail, 0).toLocaleString()}
-                  </td>
                   <td className="text-right text-xs tabular-nums text-ink/70">
                     글 {rows.reduce((s, r) => s + r.cPosts, 0)} · 댓 {rows.reduce((s, r) => s + r.cComments, 0)}
                   </td>

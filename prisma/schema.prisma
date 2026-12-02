@@ -105,6 +105,14 @@ model Partner {
   accountHolder    String?
   settlementAgreedAt DateTime?
 
+  /// ── VIP몰 담당 컨시어지 (가입 시점 귀속) ──
+  /// 나를 초대한 컨시어지. 가입 링크/코드로만 정해지며, 이후 모든 주문이 이 사람에게 귀속된다.
+  referrer     Partner?  @relation("Referral", fields: [referrerId], references: [id])
+  referrerId   String?
+  referrals    Partner[] @relation("Referral")
+  /// 담당 컨시어지가 정해진 시각. 변경 시 갱신되며 3개월 쿨다운의 기준이 된다.
+  referredAt   DateTime?
+
   links IssuedLink[]
   sales Sale[]
   aiImages TryOnImage[]
@@ -870,6 +878,11 @@ model SiteSetting {
   offlineMessage String?
   /// 판매 발생 시 해당 회원에게 앱 푸시 자동 발송
   pushOnSale     Boolean @default(false)
+
+  /// ── 단일가 정책 ──
+  /// 고도몰에 올라온 공급가 위에 몇 % 마진을 붙여 판매가로 쓸지. 전 회원 동일가(단일가)다.
+  /// 예) 10 → 공급가 100만원 상품의 판매가는 110만원. 이 마진에서 컨시어지 수수료가 나간다.
+  priceMarginPercent Int @default(10)
 
   updatedAt   DateTime @updatedAt
 }

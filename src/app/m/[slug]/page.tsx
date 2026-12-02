@@ -139,7 +139,7 @@ export default async function MultiLinkPage({ params }: { params: { slug: string
           <p className="mt-4 text-[9px] text-gray-300">powered by cashboutique</p>
         </div>
 
-        <RecommendSheet slug={ml.slug} conciergeName={ml.displayName} />
+        <RecommendSheet slug={ml.slug} conciergeName={ml.displayName} inviteCode={ml.partner?.code ?? null} />
       </div>
     </div>
   );

@@ -5,13 +5,13 @@
 import { prisma } from "@/lib/db";
 import { getSessionPartner } from "@/lib/auth";
 import { getPlatform, type Platform } from "@/lib/platform";
-import { getSiteSetting } from "@/lib/settings";
 import { cache } from "react";
 
+// 단일가 구조: 공급가 + 마진 10%가 판매가이고, 그 마진에서 수수료 7%(공급가 기준)가 나간다.
+// 100만원 공급가 → 110만원 판매 → 컨시어지 7만원, 본사 3만원.
 export const DEFAULT_GRADES = [
-  { name: "첫구매", percent: 20, systemKey: "first", sort: 0, isConcierge: false },
   { name: "일반", percent: 7, systemKey: "normal", sort: 1, isConcierge: false },
-  { name: "컨시어지", percent: 13, systemKey: null as string | null, sort: 2, isConcierge: true },
+  { name: "컨시어지", percent: 7, systemKey: null as string | null, sort: 2, isConcierge: true },
 ];
 
 /** 기본 등급 3개가 없으면 생성 (요청당 1회 메모이즈 — 매 호출 DB조회 방지) */
@@ -46,17 +46,15 @@ export async function getPartnerGrade(partnerId: string) {
   if (!partner) return null;
   if (partner.grade) return partner.grade; // 어드민 수동 지정
 
-  const sales = await prisma.sale.count({ where: { partnerId, status: "confirmed" } });
-  const key = sales > 0 ? "normal" : "first";
-  return prisma.grade.findUnique({ where: { systemKey: key } });
+  // 첫판매 혜택 폐지 — 실적과 무관하게 일반 등급이 기본이다
+  return prisma.grade.findUnique({ where: { systemKey: "normal" } });
 }
 
 /**
  * 상품 목록/상세에서 보여줄 수수료율.
  *  · 로그인(승인) → 내 등급, 비로그인/미승인 → 최고 등급('최대 X%')
- *  · 앱 전용 정책: '첫구매' 등급은 **앱에서 원요율(20%) 그대로**, **웹에선 부스트(%p)만큼 차감**.
- *    (최대 표시값은 양 플랫폼 동일. 웹 상세페이지에서 '앱에서 올리기'로 유도)
- * appPercent: 앱 기준 요율(웹이면 유도용). appPremium: 앱−웹 요율차(%p, >0이면 유도 가능)
+ *  · 첫판매 혜택 폐지로 앱/웹 요율 차등은 없다 — appPercent는 항상 percent와 같고 appPremium은 0.
+ *    (호출부 호환을 위해 필드는 유지)
  */
 export async function getViewerRate(): Promise<{
   percent: number;
@@ -68,24 +66,19 @@ export async function getViewerRate(): Promise<{
 }> {
   await ensureDefaultGrades();
   const platform = getPlatform();
-  const setting = await getSiteSetting();
-  const boost = Math.max(0, setting.appBoostPercent ?? 0);
   const partner = await getSessionPartner();
 
   if (partner && partner.status === "approved") {
     const g = await getPartnerGrade(partner.id);
     if (g) {
-      const isFirst = g.systemKey === "first";
-      const appPercent = g.percent; // 앱 = 등급 원요율
-      const webPercent = isFirst ? Math.max(0, g.percent - boost) : g.percent;
-      const percent = platform === "app" ? appPercent : webPercent;
+      // 첫판매 혜택이 없어져 앱/웹 요율 차등도 사라졌다
       return {
-        percent,
-        appPercent,
+        percent: g.percent,
+        appPercent: g.percent,
         gradeName: g.name,
         isMine: true,
         platform,
-        appPremium: isFirst ? appPercent - webPercent : 0,
+        appPremium: 0,
       };
     }
   }
@@ -102,8 +95,13 @@ export async function getTopGradePercent(): Promise<number> {
   return top?.percent ?? 0;
 }
 
-/** 금액 × 퍼센트 → 수수료(원) */
-export function commissionOf(amount: number | null | undefined, percent: number): number | null {
+/** 판매금액 → 수수료(원). 요율은 **공급가 기준**이므로 마진을 걷어내고 계산한다.
+ *  예) 판매가 110만 · 마진 10% · 요율 7% → 1,100,000 × 7 / 110 = 70,000원 */
+export function commissionOf(
+  amount: number | null | undefined,
+  percent: number,
+  marginPercent: number
+): number | null {
   if (amount == null) return null;
-  return Math.round((amount * percent) / 100);
+  return Math.round((amount * percent) / (100 + marginPercent));
 }
