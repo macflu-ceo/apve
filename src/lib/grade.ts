@@ -1,6 +1,5 @@
 // 회원 등급 — 수수료율(%)이 등급에 귀속된다.
-//  · 첫구매(systemKey=first): 판매실적 0건일 때 자동
-//  · 일반(systemKey=normal): 판매 1건부터 자동
+//  · 일반(systemKey=normal): 기본 등급 (첫판매 혜택 폐지로 실적과 무관)
 //  · 그 외(컨시어지 등): 어드민이 파트너에게 수동 지정
 import { prisma } from "@/lib/db";
 import { getSessionPartner } from "@/lib/auth";
@@ -14,7 +13,7 @@ export const DEFAULT_GRADES = [
   { name: "컨시어지", percent: 7, systemKey: null as string | null, sort: 2, isConcierge: true },
 ];
 
-/** 기본 등급 3개가 없으면 생성 (요청당 1회 메모이즈 — 매 호출 DB조회 방지) */
+/** 기본 등급이 없으면 생성 (요청당 1회 메모이즈 — 매 호출 DB조회 방지) */
 export const ensureDefaultGrades = cache(async () => {
   for (const g of DEFAULT_GRADES) {
     const exists = g.systemKey
