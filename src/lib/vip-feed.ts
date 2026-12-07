@@ -28,6 +28,8 @@ export interface FeedItem {
   price: number | null;
   image: string | null;
   url: string;
+  /** 정가 대비 할인율(%) — 핫딜 진열에서만 채운다 */
+  off?: number;
 }
 
 function firstImage(imagesJson: string | null): string | null {
@@ -145,4 +147,107 @@ export async function relatedGoods(goodsNo: string, limit: number): Promise<Feed
   }
 
   return [...picked.values()].slice(0, limit);
+}
+
+/* ───────────────────────── 회원 메인 진열 ─────────────────────────
+ * 비아엘리떼 메인은 신상품 한 줄만 깔고 있었다. 핫딜·브랜드별·카테고리별을
+ * 어드민에서 짜 넣을 수 있게, 설정(VipHomeSection)을 읽어 그대로 돌려준다.
+ */
+
+export interface FeedSection {
+  kind: string;
+  title: string;
+  subtitle: string | null;
+  /** '더보기' 를 걸 고도몰 주소 (없으면 안 건다) */
+  moreUrl: string | null;
+  items: FeedItem[];
+}
+
+/** 고도몰 검색으로 보낸다 — 브랜드·카테고리 목록을 따로 만들 것 없이 바로 닿는다 */
+function searchUrl(keyword: string): string {
+  return `https://viaelite.co.kr/goods/goods_search.php?keyword=${encodeURIComponent(keyword)}`;
+}
+
+type DealRow = Row & { listPrice: number | null };
+
+/** 핫딜 — 정가 대비 많이 내린 순. 정가가 없거나 역전된 건 뺀다. */
+async function deals(limit: number, minOff: number): Promise<FeedItem[]> {
+  const rows = await prisma.product.findMany({
+    where: {
+      active: true,
+      salePrice: { gt: 0 },
+      listPrice: { gt: 0 },
+      imagesJson: { not: null },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 600, // 할인율은 DB 에서 정렬할 수 없어 넉넉히 받아 여기서 센다
+    select: { ...SELECT, listPrice: true },
+  });
+
+  return (rows as DealRow[])
+    .map((p) => {
+      const list = p.listPrice ?? 0;
+      const sale = p.salePrice ?? 0;
+      const off = list > sale && list > 0 ? Math.round(((list - sale) / list) * 100) : 0;
+      return { p, off };
+    })
+    .filter((x) => x.off >= minOff && x.off <= 90)
+    .sort((a, b) => b.off - a.off)
+    .map((x) => ({ ...toItem(x.p), off: x.off }))
+    .filter((i) => i.image)
+    .slice(0, limit);
+}
+
+/** 브랜드별·카테고리별 — 들여온 순(최신) */
+async function byField(field: "brand" | "category", value: string, limit: number): Promise<FeedItem[]> {
+  const rows = await prisma.product.findMany({
+    where: {
+      active: true,
+      salePrice: { gt: 0 },
+      imagesJson: { not: null },
+      [field]: value,
+    },
+    orderBy: { createdAt: "desc" },
+    take: limit * 2,
+    select: SELECT,
+  });
+  return rows.map(toItem).filter((i) => i.image).slice(0, limit);
+}
+
+/** 어드민이 짜둔 순서대로 메인 진열을 만든다 */
+export async function homeSections(): Promise<FeedSection[]> {
+  const defs = await prisma.vipHomeSection.findMany({
+    where: { active: true },
+    orderBy: [{ sort: "asc" }, { createdAt: "asc" }],
+  });
+
+  const out: FeedSection[] = [];
+  for (const d of defs) {
+    const size = Math.max(2, Math.min(40, d.size));
+    let items: FeedItem[] = [];
+    let moreUrl: string | null = null;
+
+    if (d.kind === "deal") {
+      items = await deals(size, Math.max(0, Math.min(90, d.minOff)));
+    } else if (d.kind === "new") {
+      items = await newArrivals(size);
+    } else if (d.kind === "brand" && d.value) {
+      items = await byField("brand", d.value, size);
+      moreUrl = searchUrl(d.value);
+    } else if (d.kind === "category" && d.value) {
+      items = await byField("category", d.value, size);
+      moreUrl = searchUrl(d.value);
+    }
+
+    // 빈 칸은 내보내지 않는다 — 제목만 남은 섹션이 메인에 서 있으면 더 초라하다
+    if (items.length === 0) continue;
+    out.push({ kind: d.kind, title: d.title, subtitle: d.subtitle, moreUrl, items });
+  }
+  return out;
+}
+
+/** 메인 공통 설정 — 없으면 기본값 */
+export async function homeSetting() {
+  const s = await prisma.vipHomeSetting.findUnique({ where: { id: "main" } });
+  return { bannerHeight: s?.bannerHeight ?? 170, notice: s?.notice ?? null };
 }
