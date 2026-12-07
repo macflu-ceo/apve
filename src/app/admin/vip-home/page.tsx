@@ -50,10 +50,18 @@ export default async function AdminVipHome() {
       </p>
 
       <div className="card mb-8 p-5">
-        <h2 className="mb-3 text-sm font-bold">메인 배너 · 안내문구</h2>
+        <h2 className="mb-3 text-sm font-bold">메인 배너</h2>
         <VipHomeSettingForm
-          bannerHeight={setting?.bannerHeight ?? 170}
-          notice={setting?.notice ?? ""}
+          s={{
+            bannerHeight: setting?.bannerHeight ?? 170,
+            notice: setting?.notice ?? "",
+            bannerOn: setting?.bannerOn ?? true,
+            bannerEyebrow: setting?.bannerEyebrow ?? "",
+            bannerTitle: setting?.bannerTitle ?? "",
+            bannerText: setting?.bannerText ?? "",
+            bannerImage: setting?.bannerImage ?? "",
+            bannerLink: setting?.bannerLink ?? "",
+          }}
         />
       </div>
 

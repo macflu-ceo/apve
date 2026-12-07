@@ -52,12 +52,21 @@ export async function deleteVipSection(id: string) {
 }
 
 export async function saveVipHomeSetting(formData: FormData) {
-  const bannerHeight = clampInt(formData.get("bannerHeight"), 0, 600, 170);
-  const notice = String(formData.get("notice") ?? "").trim() || null;
+  const str = (k: string) => String(formData.get(k) ?? "").trim() || null;
+  const data = {
+    bannerHeight: clampInt(formData.get("bannerHeight"), 0, 600, 170),
+    notice: str("notice"),
+    bannerOn: formData.get("bannerOn") === "on",
+    bannerEyebrow: str("bannerEyebrow"),
+    bannerTitle: str("bannerTitle"),
+    bannerText: str("bannerText"),
+    bannerImage: str("bannerImage"),
+    bannerLink: str("bannerLink"),
+  };
   await prisma.vipHomeSetting.upsert({
     where: { id: "main" },
-    create: { id: "main", bannerHeight, notice },
-    update: { bannerHeight, notice },
+    create: { id: "main", ...data },
+    update: data,
   });
   revalidatePath("/admin/vip-home");
   return { ok: true, message: "저장했습니다." };

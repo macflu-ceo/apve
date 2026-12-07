@@ -249,5 +249,21 @@ export async function homeSections(): Promise<FeedSection[]> {
 /** 메인 공통 설정 — 없으면 기본값 */
 export async function homeSetting() {
   const s = await prisma.vipHomeSetting.findUnique({ where: { id: "main" } });
-  return { bannerHeight: s?.bannerHeight ?? 170, notice: s?.notice ?? null };
+  const banner = {
+    on: s?.bannerOn ?? true,
+    height: s?.bannerHeight ?? 170,
+    eyebrow: s?.bannerEyebrow ?? null,
+    title: s?.bannerTitle ?? null,
+    text: s?.bannerText ?? null,
+    image: s?.bannerImage ?? null,
+    link: s?.bannerLink ?? null,
+  };
+  // 글자도 그림도 없으면 세울 이유가 없다
+  const empty = !banner.title && !banner.text && !banner.eyebrow && !banner.image;
+  return {
+    banner: { ...banner, on: banner.on && !empty && banner.height > 0 },
+    // 예전 키 — 스킨이 갱신되기 전에도 깨지지 않게 남겨둔다
+    bannerHeight: banner.height,
+    notice: s?.notice ?? null,
+  };
 }

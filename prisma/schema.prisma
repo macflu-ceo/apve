@@ -1008,5 +1008,17 @@ model VipHomeSetting {
   bannerHeight Int      @default(170)
   /// 메인 맨 위 한 줄 안내 (비워두면 안 쓴다)
   notice       String?
+
+  /// 메인 배너 — 고도몰 슬라이드 대신 우리가 그린다. 글자만 넣어도 선다.
+  bannerOn      Boolean @default(true)
+  /// 작은 영문 머리말 (THIS WEEK 같은 것)
+  bannerEyebrow String?
+  bannerTitle   String?
+  bannerText    String?
+  /// 배경 이미지 URL (비우면 단색)
+  bannerImage   String?
+  /// 누르면 갈 곳 (비우면 안 누르게 둔다)
+  bannerLink    String?
+
   updatedAt    DateTime @updatedAt
 }
