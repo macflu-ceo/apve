@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 
-const KINDS = new Set(["deal", "new", "brand", "category", "brandwall"]);
+const KINDS = new Set(["deal", "new", "brand", "category", "brandwall", "catwall"]);
 
 function clampInt(v: FormDataEntryValue | null, lo: number, hi: number, dflt: number) {
   const n = Number(v);
@@ -19,10 +19,16 @@ export async function createVipSection(formData: FormData) {
   if (!title) return { ok: false, message: "제목을 입력하세요." };
 
   // 브랜드 모아보기는 여러 개를 쉼표로 받는다 (비우면 상품 많은 순으로 채운다)
+  // 모아보기는 여러 개를 받는다 (비우면 상품 많은 순으로 채운다).
+  // 카테고리는 이름에 쉼표가 들어갈 수 있어 '|' 로 잇는다.
+  const many = (field: string, sep: string) =>
+    formData.getAll(field).map((v) => String(v).trim()).filter(Boolean).join(sep) || null;
   const value =
     kind === "brandwall"
-      ? (formData.getAll("brands").map((v) => String(v).trim()).filter(Boolean).join(",") || null)
-      : String(formData.get("value") ?? "").trim() || null;
+      ? many("brands", ",")
+      : kind === "catwall"
+        ? many("cats", "|")
+        : String(formData.get("value") ?? "").trim() || null;
   if ((kind === "brand" || kind === "category") && !value) {
     return { ok: false, message: kind === "brand" ? "브랜드를 고르세요." : "카테고리를 고르세요." };
   }

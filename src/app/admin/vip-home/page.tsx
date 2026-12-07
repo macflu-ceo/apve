@@ -13,6 +13,7 @@ const KIND_LABEL: Record<string, string> = {
   brand: "브랜드별",
   category: "카테고리별",
   brandwall: "브랜드 모아보기",
+  catwall: "카테고리별 보기",
 };
 
 export default async function AdminVipHome() {

@@ -13,6 +13,7 @@ const KINDS = [
   { v: "brand", label: "브랜드별 (한 브랜드 상품)" },
   { v: "category", label: "카테고리별" },
   { v: "brandwall", label: "브랜드 모아보기 (버튼)" },
+  { v: "catwall", label: "카테고리별 보기 (버튼)" },
 ];
 
 const PLACEHOLDER: Record<string, string> = {
@@ -21,6 +22,7 @@ const PLACEHOLDER: Record<string, string> = {
   brand: "GUCCI",
   category: "코트 · 자켓",
   brandwall: "Brands",
+  catwall: "카테고리별 보기",
 };
 
 export default function VipSectionForm({ brands, categories }: { brands: Opt[]; categories: Opt[] }) {
@@ -46,7 +48,7 @@ export default function VipSectionForm({ brands, categories }: { brands: Opt[]; 
 
   const needsValue = kind === "brand" || kind === "category";
   const opts = kind === "brand" ? brands : categories;
-  const isWall = kind === "brandwall";
+  const isWall = kind === "brandwall" || kind === "catwall";
 
   return (
     <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-3">
@@ -110,14 +112,20 @@ export default function VipSectionForm({ brands, categories }: { brands: Opt[]; 
       {isWall && (
         <div className="w-full">
           <label className="text-xs text-sub">
-            버튼으로 깔 브랜드 (아무것도 안 고르면 상품 많은 순으로 자동)
+            버튼으로 깔 {kind === "brandwall" ? "브랜드" : "카테고리"} (아무것도 안 고르면 상품 많은
+            순으로 자동)
           </label>
           <div className="mt-1 max-h-[180px] overflow-y-auto rounded-lg border border-line p-3">
             <div className="flex flex-wrap gap-x-4 gap-y-2">
-              {brands.map((b) => (
-                <label key={b.name} className="flex items-center gap-1.5 text-xs">
-                  <input type="checkbox" name="brands" value={b.name} className="h-3.5 w-3.5" />
-                  {b.name} <span className="text-sub">({b.count})</span>
+              {(kind === "brandwall" ? brands : categories).map((o) => (
+                <label key={o.name} className="flex items-center gap-1.5 text-xs">
+                  <input
+                    type="checkbox"
+                    name={kind === "brandwall" ? "brands" : "cats"}
+                    value={o.name}
+                    className="h-3.5 w-3.5"
+                  />
+                  {o.name} <span className="text-sub">({o.count})</span>
                 </label>
               ))}
             </div>

@@ -181,6 +181,23 @@ export interface FeedBrand {
   name: string;
   count: number;
   url: string;
+  /** 버튼 아래 작게 — 카테고리에서 '여성'·'남성' 같은 갈래를 적는다 */
+  note?: string;
+}
+
+/**
+ * 고도몰 카테고리는 '여성 > 의류 > 코트/자켓' 처럼 세 겹이다.
+ * 버튼에 그대로 쓰면 길고 '>' 가 줄줄이 선다 — 소분류만 쓰고, 갈래는 작게 붙인다.
+ * 소분류가 '기타' 면 그것만으로는 무엇인지 모르니 대분류를 앞에 붙인다.
+ */
+export function prettyCategory(raw: string): { label: string; note: string } {
+  const parts = raw.split(">").map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return { label: raw, note: "" };
+  const last = parts[parts.length - 1];
+  const mid = parts.length >= 3 ? parts[parts.length - 2] : "";
+  const head = parts.length >= 2 ? parts[0] : "";
+  if (/^(기타|전체)$/.test(last) && mid) return { label: `${mid} 기타`, note: head };
+  return { label: last, note: [head, parts.length >= 3 ? mid : ""].filter(Boolean).join(" · ") };
 }
 
 export interface FeedSection {
@@ -268,6 +285,37 @@ async function brandWall(value: string | null, size: number): Promise<FeedBrand[
     .map((name) => ({ name, count: counts.get(name.toLowerCase()) ?? 0, url: searchUrl(name) }));
 }
 
+/**
+ * 카테고리 버튼 묶음 — 한 카테고리 상품을 까는 게 아니라, 고를 수 있게 늘어놓는다.
+ * value 에 쉼표로 적어두면 그 순서대로, 비어 있으면 상품이 많은 순으로.
+ */
+async function catWall(value: string | null, size: number): Promise<FeedBrand[]> {
+  const rows = await prisma.product.groupBy({
+    by: ["category"],
+    where: { active: true, category: { not: null }, salePrice: { gt: 0 } },
+    _count: { _all: true },
+    orderBy: { _count: { category: "desc" } },
+    take: 120,
+  });
+  const counts = new Map<string, number>();
+  for (const r of rows) {
+    const n = (r.category ?? "").trim();
+    if (n) counts.set(n, r._count._all);
+  }
+
+  const picked = (value ?? "")
+    .split("|")
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+  const names = picked.length ? picked : rows.map((r) => (r.category ?? "").trim()).filter(Boolean);
+
+  return names.slice(0, Math.max(4, Math.min(60, size))).map((raw) => {
+    const { label, note } = prettyCategory(raw);
+    return { name: label, note, count: counts.get(raw) ?? 0, url: searchUrl(label) };
+  });
+}
+
 /** 어드민이 짜둔 순서대로 메인 진열을 만든다 */
 export async function homeSections(): Promise<FeedSection[]> {
   const defs = await prisma.vipHomeSection.findMany({
@@ -290,9 +338,10 @@ export async function homeSections(): Promise<FeedSection[]> {
       moreUrl = searchUrl(d.value);
     } else if (d.kind === "category" && d.value) {
       items = await byField("category", d.value, size);
-      moreUrl = searchUrl(d.value);
-    } else if (d.kind === "brandwall") {
-      const brands = await brandWall(d.value, size || 24);
+      moreUrl = searchUrl(prettyCategory(d.value).label);
+    } else if (d.kind === "brandwall" || d.kind === "catwall") {
+      const brands =
+        d.kind === "brandwall" ? await brandWall(d.value, size || 24) : await catWall(d.value, size || 20);
       if (brands.length === 0) continue;
       out.push({ kind: d.kind, title: d.title, subtitle: d.subtitle, moreUrl: null, items: [], brands });
       continue;

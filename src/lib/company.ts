@@ -8,7 +8,7 @@ export const COMPANY = {
   ceo: "지준우",
   bizNo: "435-87-02485",
   mailOrderNo: "2024-서울강남-06628호",
-  address: "서울특별시 강남구 테헤란로2길 27(역삼동) 908호",
+  address: "서울특별시 강남구 청담동 55-3, 5층",
   csPhone: "1533-1658",
   email: "info@jprimo.com",
   privacyOfficer: "이긍정",
