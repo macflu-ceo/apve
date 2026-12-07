@@ -26,10 +26,12 @@ export interface FeedItem {
   name: string;
   brand: string | null;
   price: number | null;
+  /** 정가 — 판매가보다 높을 때만 채운다(취소선용) */
+  listPrice: number | null;
   image: string | null;
   url: string;
-  /** 정가 대비 할인율(%) — 핫딜 진열에서만 채운다 */
-  off?: number;
+  /** 정가 대비 할인율(%) — 깎인 게 있을 때만 */
+  off: number | null;
 }
 
 function firstImage(imagesJson: string | null): string | null {
@@ -50,20 +52,41 @@ const SELECT = {
   name: true,
   brand: true,
   salePrice: true,
+  listPrice: true,
   imagesJson: true,
   category: true,
 } as const;
 
-type Row = { goodsNo: string; name: string; brand: string | null; salePrice: number | null; imagesJson: string | null };
+type Row = {
+  goodsNo: string;
+  name: string;
+  brand: string | null;
+  salePrice: number | null;
+  listPrice?: number | null;
+  imagesJson: string | null;
+};
+
+/** 정가가 판매가보다 높을 때만 할인으로 친다. 90%를 넘으면 정가가 잘못 들어온 것이다. */
+function discount(list: number | null | undefined, sale: number | null): { listPrice: number | null; off: number | null } {
+  const l = list ?? 0;
+  const s = sale ?? 0;
+  if (l <= 0 || s <= 0 || l <= s) return { listPrice: null, off: null };
+  const off = Math.round(((l - s) / l) * 100);
+  if (off < 1 || off > 90) return { listPrice: null, off: null };
+  return { listPrice: l, off };
+}
 
 function toItem(p: Row): FeedItem {
+  const d = discount(p.listPrice, p.salePrice);
   return {
     goodsNo: p.goodsNo,
     name: p.name,
     brand: p.brand,
     price: p.salePrice,
+    listPrice: d.listPrice,
     image: firstImage(p.imagesJson),
     url: productUrl(p.goodsNo),
+    off: d.off,
   };
 }
 
@@ -154,21 +177,27 @@ export async function relatedGoods(goodsNo: string, limit: number): Promise<Feed
  * 어드민에서 짜 넣을 수 있게, 설정(VipHomeSection)을 읽어 그대로 돌려준다.
  */
 
+export interface FeedBrand {
+  name: string;
+  count: number;
+  url: string;
+}
+
 export interface FeedSection {
   kind: string;
   title: string;
   subtitle: string | null;
-  /** '더보기' 를 걸 고도몰 주소 (없으면 안 건다) */
+  /** '전체보기' 를 걸 고도몰 주소 (없으면 안 건다) */
   moreUrl: string | null;
   items: FeedItem[];
+  /** kind=brandwall 일 때만 — 로고 자리에 깔 브랜드 버튼들 */
+  brands?: FeedBrand[];
 }
 
 /** 고도몰 검색으로 보낸다 — 브랜드·카테고리 목록을 따로 만들 것 없이 바로 닿는다 */
 function searchUrl(keyword: string): string {
   return `https://viaelite.co.kr/goods/goods_search.php?keyword=${encodeURIComponent(keyword)}`;
 }
-
-type DealRow = Row & { listPrice: number | null };
 
 /** 핫딜 — 정가 대비 많이 내린 순. 정가가 없거나 역전된 건 뺀다. */
 async function deals(limit: number, minOff: number): Promise<FeedItem[]> {
@@ -181,20 +210,13 @@ async function deals(limit: number, minOff: number): Promise<FeedItem[]> {
     },
     orderBy: { createdAt: "desc" },
     take: 600, // 할인율은 DB 에서 정렬할 수 없어 넉넉히 받아 여기서 센다
-    select: { ...SELECT, listPrice: true },
+    select: SELECT,
   });
 
-  return (rows as DealRow[])
-    .map((p) => {
-      const list = p.listPrice ?? 0;
-      const sale = p.salePrice ?? 0;
-      const off = list > sale && list > 0 ? Math.round(((list - sale) / list) * 100) : 0;
-      return { p, off };
-    })
-    .filter((x) => x.off >= minOff && x.off <= 90)
-    .sort((a, b) => b.off - a.off)
-    .map((x) => ({ ...toItem(x.p), off: x.off }))
-    .filter((i) => i.image)
+  return rows
+    .map(toItem)
+    .filter((i) => i.image && i.off !== null && i.off >= minOff)
+    .sort((a, b) => (b.off ?? 0) - (a.off ?? 0))
     .slice(0, limit);
 }
 
@@ -212,6 +234,38 @@ async function byField(field: "brand" | "category", value: string, limit: number
     select: SELECT,
   });
   return rows.map(toItem).filter((i) => i.image).slice(0, limit);
+}
+
+/**
+ * 브랜드 버튼 묶음.
+ * value 에 쉼표로 적어둔 브랜드를 그 순서대로, 비어 있으면 상품이 많은 순으로.
+ */
+async function brandWall(value: string | null, size: number): Promise<FeedBrand[]> {
+  const rows = await prisma.product.groupBy({
+    by: ["brand"],
+    where: { active: true, brand: { not: null }, salePrice: { gt: 0 } },
+    _count: { _all: true },
+    orderBy: { _count: { brand: "desc" } },
+    take: 200,
+  });
+  const counts = new Map<string, number>();
+  for (const r of rows) {
+    const n = (r.brand ?? "").trim();
+    if (n) counts.set(n.toLowerCase(), r._count._all);
+  }
+
+  const picked = (value ?? "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+  const names = picked.length
+    ? picked
+    : rows.map((r) => (r.brand ?? "").trim()).filter(Boolean);
+
+  return names
+    .slice(0, Math.max(4, Math.min(60, size)))
+    .map((name) => ({ name, count: counts.get(name.toLowerCase()) ?? 0, url: searchUrl(name) }));
 }
 
 /** 어드민이 짜둔 순서대로 메인 진열을 만든다 */
@@ -237,6 +291,11 @@ export async function homeSections(): Promise<FeedSection[]> {
     } else if (d.kind === "category" && d.value) {
       items = await byField("category", d.value, size);
       moreUrl = searchUrl(d.value);
+    } else if (d.kind === "brandwall") {
+      const brands = await brandWall(d.value, size || 24);
+      if (brands.length === 0) continue;
+      out.push({ kind: d.kind, title: d.title, subtitle: d.subtitle, moreUrl: null, items: [], brands });
+      continue;
     }
 
     // 빈 칸은 내보내지 않는다 — 제목만 남은 섹션이 메인에 서 있으면 더 초라하다

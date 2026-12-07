@@ -8,17 +8,19 @@ type Opt = { name: string; count: number };
 
 /** 종류마다 비워둘 칸이 다르다 — 고르면 필요한 칸만 남긴다 */
 const KINDS = [
-  { v: "deal", label: "핫딜 (할인 큰 순)" },
+  { v: "deal", label: "핫딜 (크게 강조)" },
   { v: "new", label: "신상품 (최근 들어온 순)" },
-  { v: "brand", label: "브랜드별" },
+  { v: "brand", label: "브랜드별 (한 브랜드 상품)" },
   { v: "category", label: "카테고리별" },
+  { v: "brandwall", label: "브랜드 모아보기 (버튼)" },
 ];
 
 const PLACEHOLDER: Record<string, string> = {
-  deal: "이번 주 핫딜",
-  new: "새로 들어왔습니다",
-  brand: "구찌",
-  category: "가방",
+  deal: "TODAY'S DEAL",
+  new: "New Arrivals",
+  brand: "GUCCI",
+  category: "코트 · 자켓",
+  brandwall: "Brands",
 };
 
 export default function VipSectionForm({ brands, categories }: { brands: Opt[]; categories: Opt[] }) {
@@ -44,6 +46,7 @@ export default function VipSectionForm({ brands, categories }: { brands: Opt[]; 
 
   const needsValue = kind === "brand" || kind === "category";
   const opts = kind === "brand" ? brands : categories;
+  const isWall = kind === "brandwall";
 
   return (
     <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-3">
@@ -78,7 +81,7 @@ export default function VipSectionForm({ brands, categories }: { brands: Opt[]; 
       )}
 
       <div className="min-w-[160px] flex-1">
-        <label className="text-xs text-sub">제목 *</label>
+        <label className="text-xs text-sub">제목 * {isWall ? "" : "(영문이면 크게 나갑니다)"}</label>
         <input name="title" required className="field mt-1" placeholder={PLACEHOLDER[kind]} />
       </div>
 
@@ -103,6 +106,24 @@ export default function VipSectionForm({ brands, categories }: { brands: Opt[]; 
         <label className="text-xs text-sub">순서</label>
         <input name="sort" type="number" defaultValue={0} className="field mt-1 w-20" />
       </div>
+
+      {isWall && (
+        <div className="w-full">
+          <label className="text-xs text-sub">
+            버튼으로 깔 브랜드 (아무것도 안 고르면 상품 많은 순으로 자동)
+          </label>
+          <div className="mt-1 max-h-[180px] overflow-y-auto rounded-lg border border-line p-3">
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              {brands.map((b) => (
+                <label key={b.name} className="flex items-center gap-1.5 text-xs">
+                  <input type="checkbox" name="brands" value={b.name} className="h-3.5 w-3.5" />
+                  {b.name} <span className="text-sub">({b.count})</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <button className="btn-brand" disabled={pending}>
         {pending ? "추가 중…" : "진열 추가"}

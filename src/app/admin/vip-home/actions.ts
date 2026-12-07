@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 
-const KINDS = new Set(["deal", "new", "brand", "category"]);
+const KINDS = new Set(["deal", "new", "brand", "category", "brandwall"]);
 
 function clampInt(v: FormDataEntryValue | null, lo: number, hi: number, dflt: number) {
   const n = Number(v);
@@ -18,7 +18,11 @@ export async function createVipSection(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   if (!title) return { ok: false, message: "제목을 입력하세요." };
 
-  const value = String(formData.get("value") ?? "").trim() || null;
+  // 브랜드 모아보기는 여러 개를 쉼표로 받는다 (비우면 상품 많은 순으로 채운다)
+  const value =
+    kind === "brandwall"
+      ? (formData.getAll("brands").map((v) => String(v).trim()).filter(Boolean).join(",") || null)
+      : String(formData.get("value") ?? "").trim() || null;
   if ((kind === "brand" || kind === "category") && !value) {
     return { ok: false, message: kind === "brand" ? "브랜드를 고르세요." : "카테고리를 고르세요." };
   }
