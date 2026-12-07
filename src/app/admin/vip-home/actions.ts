@@ -71,3 +71,11 @@ export async function saveVipHomeSetting(formData: FormData) {
   revalidatePath("/admin/vip-home");
   return { ok: true, message: "저장했습니다." };
 }
+
+/** 비아엘리떼 가입 승인 — 고도몰 es_member.appFl 을 올린다 */
+export async function approveMembersAction(memNos: number[]) {
+  const { approveMembers } = await import("@/lib/godomall/member");
+  const r = await approveMembers(memNos);
+  revalidatePath("/admin/vip-home");
+  return r;
+}

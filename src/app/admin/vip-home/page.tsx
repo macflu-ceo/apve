@@ -2,6 +2,8 @@ import { prisma } from "@/lib/db";
 import VipSectionForm from "./VipSectionForm";
 import VipSectionRow from "./VipSectionRow";
 import VipHomeSettingForm from "./VipHomeSettingForm";
+import MemberApproval from "./MemberApproval";
+import { pendingMembers, recentMembers } from "@/lib/godomall/member";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +15,7 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 export default async function AdminVipHome() {
-  const [sections, setting, brandRows, catRows] = await Promise.all([
+  const [sections, setting, brandRows, catRows, pending, recent] = await Promise.all([
     prisma.vipHomeSection.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
     prisma.vipHomeSetting.findUnique({ where: { id: "main" } }),
     prisma.product.groupBy({
@@ -30,6 +32,8 @@ export default async function AdminVipHome() {
       orderBy: { _count: { category: "desc" } },
       take: 80,
     }),
+    pendingMembers(100),
+    recentMembers(30),
   ]);
 
   const brands = brandRows
@@ -48,6 +52,21 @@ export default async function AdminVipHome() {
         <br />
         돈버는명품샵 홈(‘홈 진열(섹션)’)과는 별개입니다 — 한쪽을 고쳐도 다른 쪽은 그대로입니다.
       </p>
+
+      <div className="card mb-8 p-5">
+        <h2 className="mb-1 text-sm font-bold">가입 승인</h2>
+        <p className="mb-4 text-xs text-sub">
+          viaelite.co.kr 가입 신청을 여기서 승인합니다. 승인해야 전체 상품이 열립니다.
+          <br />
+          고도몰 관리자 <b>회원 &gt; 회원관리 &gt; 회원가입 정책 관리</b>에서 <b>가입승인 사용</b>으로
+          바꿔두셔야 신청이 대기로 들어옵니다.
+        </p>
+        <MemberApproval
+          pending={pending.list}
+          recent={recent.list}
+          message={pending.ok ? undefined : pending.message}
+        />
+      </div>
 
       <div className="card mb-8 p-5">
         <h2 className="mb-3 text-sm font-bold">메인 배너</h2>
