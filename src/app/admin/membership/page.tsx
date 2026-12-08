@@ -1,4 +1,6 @@
 import PwProbeForm from "./PwProbeForm";
+import MembershipSettingForm from "./MembershipSettingForm";
+import { membershipSetting } from "@/lib/membership-setting";
 import {
   membershipOrders,
   parseOptionInfo,
@@ -18,7 +20,13 @@ export default async function AdminMembership({
 }: {
   searchParams: { goodsNo?: string };
 }) {
-  const goodsNo = (searchParams.goodsNo ?? "").replace(/[^0-9]/g, "");
+  const setting = await membershipSetting();
+  // 상품번호를 설정해 뒀으면 주소에 안 적어도 그걸로 본다
+  const goodsNo =
+    (searchParams.goodsNo ?? "").replace(/[^0-9]/g, "") ||
+    setting.monthlyGoodsNo ||
+    setting.yearlyGoodsNo ||
+    "";
   const res = goodsNo ? await membershipOrders(goodsNo) : null;
   const list = res?.list ?? [];
   const paid = list.filter((o) => PAID.has(o.status));
@@ -33,24 +41,18 @@ export default async function AdminMembership({
         </p>
       </div>
 
-      <div className="rounded-lg border bg-white p-5">
-        <h2 className="text-base font-semibold">멤버십 상품 번호</h2>
-        <p className="mt-2 text-sm text-gray-600">
-          고도몰에 만든 &lsquo;멤버십 가입&rsquo; 상품의 번호(goodsNo)를 넣으면 결제자가 나옵니다.
-          상품 주소 <code className="rounded bg-gray-100 px-1">goods_view.php?goodsNo=</code> 뒤의 숫자입니다.
-        </p>
-        <form method="get" className="mt-3 flex items-end gap-2">
-          <input
-            name="goodsNo"
-            defaultValue={goodsNo}
-            placeholder="1000639486"
-            className="w-56 rounded border px-3 py-2 text-sm"
-          />
-          <button className="rounded bg-gray-900 px-4 py-2 text-sm font-semibold text-white">
-            불러오기
-          </button>
-        </form>
-      </div>
+      <MembershipSettingForm
+        monthlyGoodsNo={setting.monthlyGoodsNo}
+        yearlyGoodsNo={setting.yearlyGoodsNo}
+        shopBase={setting.shopBase}
+        cardFirst={setting.cardFirst}
+      />
+
+      {!goodsNo && (
+        <div className="rounded border border-dashed bg-white p-5 text-sm text-gray-600">
+          위에 상품번호를 넣으면 결제한 분이 여기에 나옵니다.
+        </div>
+      )}
 
       {res && !res.ok && (
         <div className="rounded border border-red-300 bg-red-50 p-3 text-sm">
@@ -60,10 +62,20 @@ export default async function AdminMembership({
 
       {res?.ok && (
         <div className="rounded-lg border bg-white p-5">
-          <div className="flex items-baseline justify-between">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-base font-semibold">결제완료 {paid.length}명</h2>
-            <span className="text-xs text-gray-500">최근 90일 · 입금 전 {unpaid.length}건</span>
+            <span className="text-xs text-gray-500">
+              상품 {goodsNo} · 최근 90일 · 입금 전 {unpaid.length}건
+            </span>
           </div>
+          <form method="get" className="mt-2 flex items-end gap-2">
+            <input
+              name="goodsNo"
+              defaultValue={goodsNo}
+              className="w-44 rounded border px-2 py-1 text-xs"
+            />
+            <button className="rounded border px-3 py-1 text-xs">다른 상품 보기</button>
+          </form>
 
           {paid.length === 0 && unpaid.length === 0 && (
             <p className="mt-3 text-sm text-gray-500">아직 주문이 없습니다.</p>

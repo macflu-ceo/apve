@@ -1022,3 +1022,19 @@ model VipHomeSetting {
 
   updatedAt    DateTime @updatedAt
 }
+
+/// 멤버십 가입 — 소개 페이지(vip.viaelite.kr) 버튼이 어디로 갈지 여기서 정한다.
+/// 고도몰에 만든 '멤버십 가입' 상품 번호를 넣으면 버튼이 바로 결제로 간다.
+/// 비워두면 소개 페이지는 지금까지처럼 신청만 받는다 — 상품이 없을 때 끊기지 않게.
+model MembershipSetting {
+  id              String   @id @default("main")
+  /// 월 결제 상품 goodsNo (고도몰)
+  monthlyGoodsNo  String?
+  /// 연 결제 상품 goodsNo (고도몰)
+  yearlyGoodsNo   String?
+  /// 몰 주소 — 상품 링크를 만들 때 앞에 붙는다
+  shopBase        String   @default("https://viaelite.co.kr")
+  /// 결제 화면에서 신용카드를 먼저 고르게 할지
+  cardFirst       Boolean  @default(true)
+  updatedAt       DateTime @updatedAt
+}
