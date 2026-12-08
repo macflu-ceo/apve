@@ -29,6 +29,7 @@ const ADMIN_GROUPS = [
       { href: "/admin/categories", label: "메인 원형 아이콘" },
       { href: "/admin/sections", label: "홈 진열(섹션)" },
       { href: "/admin/vip-home", label: "비아엘리떼 회원 메인" },
+      { href: "/admin/membership", label: "멤버십 가입" },
       { href: "/admin/exhibitions", label: "기획전 관리" },
       { href: "/admin/timesale", label: "골든타임(수수료부스트)" },
       { href: "/admin/onboarding", label: "첫 실행 온보딩" },
