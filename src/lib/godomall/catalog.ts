@@ -73,7 +73,46 @@ export interface CatalogResult {
  * 한 번 받으면 잠깐 들고 있는다 — 한 번의 대사(對査)에서 수십 번 불리기 때문이다.
  */
 const SNAPSHOT_TTL_MS = 3 * 60_000;
-let snapCache: { at: number; list: CatalogItem[]; truncated: boolean } | null = null;
+
+/** 가격·재고만 담는 전량 피드의 한 줄 — [상품번호, 판매가, 정가, 공급가, 재고, 품절, 진열중, 판매중] */
+type PriceRow = [string, number, number, number, number, number, number, number];
+
+let snapCache: {
+  at: number;
+  list: CatalogItem[];
+  truncated: boolean;
+  prices: Map<string, CatalogItem>;
+  pricesTruncated: boolean;
+} | null = null;
+
+/** 숫자만 온 줄을 CatalogItem 모양으로 편다. 상품명·태그는 비어 있다(대사에는 쓰지 않는다). */
+function fromPriceRow(r: PriceRow): CatalogItem {
+  const [goodsNo, sell, list, cost, stock, soldOut, display, selling] = r;
+  const marginAmt = sell - cost;
+  return {
+    goodsNo: String(goodsNo),
+    goodsNm: "",
+    brand: "",
+    origin: "",
+    brandCd: "",
+    searchTag: "",
+    sellPrice: sell,
+    listPrice: list,
+    costPrice: cost,
+    marginAmt,
+    marginRate: sell > 0 ? Math.round((marginAmt / sell) * 100) : 0,
+    salesQty: 0,
+    views: 0,
+    wish: 0,
+    stock,
+    soldOut: soldOut === 1,
+    isNew: false,
+    regDt: "",
+    viewUrl: `https://viaelite.co.kr/goods/goods_view.php?goodsNo=${goodsNo}`,
+    display: display === 1,
+    selling: selling === 1,
+  };
+}
 
 /** 스냅샷이 상한에 걸려 전부가 아닌지 — 이때는 '없다 = 삭제됐다' 로 읽으면 안 된다 */
 export async function catalogTruncated(): Promise<boolean> {
@@ -92,7 +131,21 @@ export async function fetchCatalogSnapshot(force = false): Promise<CatalogItem[]
   const list: CatalogItem[] = Array.isArray(data?.list)
     ? data.list.map((r: CatalogItem) => ({ ...r, goodsNo: String(r.goodsNo) }))
     : [];
-  snapCache = { at: Date.now(), list, truncated: data?.truncated === true };
+
+  // 상세가 있는 상품은 상세 쪽을 쓰고, 나머지는 숫자 줄을 편다.
+  const prices = new Map<string, CatalogItem>();
+  if (Array.isArray(data?.prices)) {
+    for (const r of data.prices as PriceRow[]) prices.set(String(r[0]), fromPriceRow(r));
+  }
+  for (const i of list) prices.set(i.goodsNo, i);
+
+  snapCache = {
+    at: Date.now(),
+    list,
+    truncated: data?.truncated === true,
+    prices,
+    pricesTruncated: data?.pricesTruncated === true,
+  };
   return list;
 }
 
@@ -153,9 +206,9 @@ export async function fetchDomesticGoodsNos(): Promise<Set<string>> {
  * 스냅샷에는 **진열·판매 중지 상품도 들어 있다.** 내려간 상품을 '조회 안 됨' 으로
  * 뭉뚱그리면 API 실패와 구분되지 않아, 플랫폼이 멀쩡한 상품을 잘못 내리는 일이 생긴다.
  *
- * 못 찾은 goodsNo 는 Map 에 없다 = 고도몰에서 내려갔다는 뜻이다.
- * 단 **스냅샷이 상한에 걸려 잘렸으면 null** 을 돌려준다 — 그때의 '없음' 은 믿을 수 없고,
- * 호출부(homeRefresh)는 null 을 받으면 상품을 내리지 않고 브랜드풀로 물러선다.
+ * 전량 가격 피드(prices)에서 찾는다 — 상품이 몇 만 개든 전부 들어 있다.
+ * 못 찾은 goodsNo 는 Map 에 없다 = 고도몰에서 삭제됐다는 뜻이다.
+ * 가격 피드마저 상한에 걸렸을 때만 null 을 돌려 호출부가 손대지 않게 한다.
  */
 export async function fetchCatalogByGoodsNos(
   goodsNos: string[],
