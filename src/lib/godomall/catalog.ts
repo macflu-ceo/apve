@@ -74,43 +74,48 @@ export interface CatalogResult {
  */
 const SNAPSHOT_TTL_MS = 3 * 60_000;
 
-/** 가격·재고만 담는 전량 피드의 한 줄 — [상품번호, 판매가, 정가, 공급가, 재고, 품절, 진열중, 판매중] */
-type PriceRow = [string, number, number, number, number, number, number, number];
 
 let snapCache: {
   at: number;
   list: CatalogItem[];
   truncated: boolean;
-  prices: Map<string, CatalogItem>;
+  /** 줄 하나에 상품 하나. 45만 줄을 전부 객체로 펴면 메모리가 터지니 원문 그대로 둔다 */
+  pricesRaw: string;
   pricesTruncated: boolean;
 } | null = null;
 
-/** 숫자만 온 줄을 CatalogItem 모양으로 편다. 상품명·태그는 비어 있다(대사에는 쓰지 않는다). */
-function fromPriceRow(r: PriceRow): CatalogItem {
-  const [goodsNo, sell, list, cost, stock, soldOut, display, selling] = r;
+/** 숫자 줄 하나를 CatalogItem 모양으로 편다. 상품명·태그는 비어 있다(대사에는 쓰지 않는다).
+ *  상품번호,판매가,정가,공급가,재고,품절,진열중,판매중 */
+function fromPriceLine(line: string): CatalogItem | null {
+  const f = line.split(",");
+  if (f.length < 8) return null;
+  const goodsNo = f[0];
+  const sell = Number(f[1]);
+  const listPrice = Number(f[2]);
+  const cost = Number(f[3]);
   const marginAmt = sell - cost;
   return {
-    goodsNo: String(goodsNo),
+    goodsNo,
     goodsNm: "",
     brand: "",
     origin: "",
     brandCd: "",
     searchTag: "",
     sellPrice: sell,
-    listPrice: list,
+    listPrice,
     costPrice: cost,
     marginAmt,
     marginRate: sell > 0 ? Math.round((marginAmt / sell) * 100) : 0,
     salesQty: 0,
     views: 0,
     wish: 0,
-    stock,
-    soldOut: soldOut === 1,
+    stock: Number(f[4]),
+    soldOut: f[5] === "1",
     isNew: false,
     regDt: "",
     viewUrl: `https://viaelite.co.kr/goods/goods_view.php?goodsNo=${goodsNo}`,
-    display: display === 1,
-    selling: selling === 1,
+    display: f[6] === "1",
+    selling: f[7] === "1",
   };
 }
 
@@ -132,18 +137,11 @@ export async function fetchCatalogSnapshot(force = false): Promise<CatalogItem[]
     ? data.list.map((r: CatalogItem) => ({ ...r, goodsNo: String(r.goodsNo) }))
     : [];
 
-  // 상세가 있는 상품은 상세 쪽을 쓰고, 나머지는 숫자 줄을 편다.
-  const prices = new Map<string, CatalogItem>();
-  if (Array.isArray(data?.prices)) {
-    for (const r of data.prices as PriceRow[]) prices.set(String(r[0]), fromPriceRow(r));
-  }
-  for (const i of list) prices.set(i.goodsNo, i);
-
   snapCache = {
     at: Date.now(),
     list,
     truncated: data?.truncated === true,
-    prices,
+    pricesRaw: typeof data?.prices === "string" ? data.prices : "",
     pricesTruncated: data?.pricesTruncated === true,
   };
   return list;
@@ -216,12 +214,30 @@ export async function fetchCatalogByGoodsNos(
   const want = new Set(goodsNos.map(String).filter(Boolean));
   const all = await fetchCatalogSnapshot();
 
-  // 스냅샷이 잘렸으면 '없다' 가 '삭제됐다' 를 뜻하지 않는다.
-  // 그대로 넘기면 멀쩡한 상품이 무더기로 내려간다 → null 을 돌려 호출부가 손대지 않게 한다.
-  if (snapCache?.truncated) return null;
+  // 가격 피드마저 상한에 걸렸을 때만 손을 뗀다. 그때의 '없음' 은 '삭제됨' 이 아니다.
+  if (!snapCache || snapCache.pricesTruncated || snapCache.pricesRaw === "") return null;
+
   const out = new Map<string, CatalogItem>();
+  // 상세가 있는 상품은 상세 쪽이 더 낫다
   for (const i of all) {
     if (want.has(i.goodsNo)) out.set(i.goodsNo, i);
+  }
+
+  // 나머지는 숫자 줄에서 찾는다. 찾는 것만 펴므로 45만 줄이어도 가볍다
+  const raw = snapCache.pricesRaw;
+  let from = 0;
+  while (from < raw.length && out.size < want.size) {
+    let end = raw.indexOf("\n", from);
+    if (end === -1) end = raw.length;
+    const comma = raw.indexOf(",", from);
+    if (comma > from && comma < end) {
+      const no = raw.slice(from, comma);
+      if (want.has(no) === true && out.has(no) === false) {
+        const it = fromPriceLine(raw.slice(from, end));
+        if (it) out.set(no, it);
+      }
+    }
+    from = end + 1;
   }
   return out;
 }
