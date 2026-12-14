@@ -17,7 +17,11 @@ jobs:
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       GODO_SALES_API_URL: https://api.viaelite.co.kr/concierge/sales
-      GODO_SALES_API_KEY: ${{ secrets.GODO_SALES_API_KEY }}
+      # 2026-12-10 보안 조치로 컨트롤러마다 키가 다르다. 하나로는 인증이 안 된다.
+      GODO_API_KEY_SALES: ${{ secrets.GODO_API_KEY_SALES }}
+      GODO_API_KEY_CATALOG: ${{ secrets.GODO_API_KEY_CATALOG }}
+      GODO_API_KEY_STOCK: ${{ secrets.GODO_API_KEY_STOCK }}
+      GODO_API_KEY_AGENT: ${{ secrets.GODO_API_KEY_AGENT }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
