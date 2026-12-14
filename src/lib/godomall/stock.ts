@@ -1,11 +1,11 @@
 // 상품 옵션/사이즈별 재고 연동
 // 고도몰 커스텀 API(es_goodsOption 직접 조회)에서 사이즈별 재고를 가져온다.
-//   엔드포인트: https://api.viaelite.co.kr/concierge/stock?goodsNo=...
-//   단일: { goodsNo, totalStock, options:[{optionSno,label,color,size,stock,soldOut,addPrice}] }
-//   다중: { goods:[ …위 객체… ] }
+//   엔드포인트: https://api.viaelite.co.kr/concierge/stock  (파라미터 없음)
+//   응답: { snapshot:true, count, goods:[{ goodsNo, totalStock, options:[…] }] }
 //
 // HTML 스크래핑보다 가볍고, 고도몰 옵션 표시방식(일체형/분리형)과 무관하게 동작한다.
 
+import { apiKeyFor } from "./apikey";
 import { prisma } from "@/lib/db";
 
 export interface StockOption {
@@ -25,7 +25,7 @@ export interface StockResult {
 }
 
 const API_BASE = process.env.GODO_SALES_API_URL || "https://api.viaelite.co.kr/concierge/sales";
-const API_KEY = process.env.GODO_SALES_API_KEY || "";
+const API_KEY = apiKeyFor("stock");
 
 /** stock 엔드포인트 URL (sales URL에서 경로만 교체) */
 function stockUrl(): string {
@@ -41,39 +41,50 @@ export function toSizeStock(options: StockOption[]): { sizes: string[]; sizeStoc
   return { sizes: Object.keys(sizeStock), sizeStock };
 }
 
-/** 여러 상품의 재고를 한 번에 조회 (최대 100개/요청, 초과 시 분할) */
-export async function fetchStock(goodsNos: string[]): Promise<Map<string, StockResult>> {
+/**
+ * 전체 재고 스냅샷 — 고도몰이 한 번에 내려준다.
+ *
+ * 2026-12-14 부터 고도몰 API 는 요청 파라미터를 일절 받지 않는다(NHN 보안 기준).
+ * 그래서 "이 상품들의 재고" 를 고르는 일은 여기서 한다.
+ *
+ * 한 번 받으면 잠깐 들고 있는다 — 상품을 들여올 때 한 건씩 수백 번 불리기 때문이다.
+ */
+const SNAPSHOT_TTL_MS = 3 * 60_000;
+let snapCache: { at: number; map: Map<string, StockResult> } | null = null;
+
+export async function fetchStockSnapshot(force = false): Promise<Map<string, StockResult>> {
+  if (!force && snapCache && Date.now() - snapCache.at < SNAPSHOT_TTL_MS) return snapCache.map;
+
+  const res = await fetch(stockUrl(), { headers: { "X-API-KEY": API_KEY }, cache: "no-store" });
+  if (!res.ok) throw new Error(`재고 API 오류 (${res.status})`);
+  const data = await res.json();
+  if (data?.error) throw new Error(`재고 API: ${data.error}`);
+
   const map = new Map<string, StockResult>();
-  const uniq = Array.from(new Set(goodsNos.filter(Boolean)));
-  if (uniq.length === 0) return map;
-
-  for (let i = 0; i < uniq.length; i += 100) {
-    const chunk = uniq.slice(i, i + 100);
-    const url = new URL(stockUrl());
-    url.searchParams.set("goodsNo", chunk.join(","));
-
-    const res = await fetch(url.toString(), {
-      headers: { "X-API-KEY": API_KEY },
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(`재고 API 오류 (${res.status})`);
-    const data = await res.json();
-    if (data?.error) throw new Error(`재고 API: ${data.error}`);
-
-    const list: StockResult[] = Array.isArray(data?.goods)
-      ? data.goods
-      : data?.goodsNo != null
-        ? [data as StockResult]
-        : [];
-    for (const g of list) map.set(String(g.goodsNo), { ...g, goodsNo: String(g.goodsNo) });
-  }
+  const list: StockResult[] = Array.isArray(data?.goods) ? data.goods : [];
+  for (const g of list) map.set(String(g.goodsNo), { ...g, goodsNo: String(g.goodsNo) });
+  snapCache = { at: Date.now(), map };
   return map;
+}
+
+/** 여러 상품의 재고 — 부르는 쪽은 예전과 똑같다 */
+export async function fetchStock(goodsNos: string[]): Promise<Map<string, StockResult>> {
+  const out = new Map<string, StockResult>();
+  const uniq = Array.from(new Set(goodsNos.filter(Boolean)));
+  if (uniq.length === 0) return out;
+
+  const all = await fetchStockSnapshot();
+  for (const no of uniq) {
+    const hit = all.get(String(no));
+    if (hit) out.set(String(no), hit);
+  }
+  return out;
 }
 
 /** 단일 상품 재고 */
 export async function fetchStockOne(goodsNo: string): Promise<StockResult | null> {
-  const map = await fetchStock([goodsNo]);
-  return map.get(goodsNo) ?? null;
+  const all = await fetchStockSnapshot();
+  return all.get(String(goodsNo)) ?? null;
 }
 
 export interface RefreshResult {

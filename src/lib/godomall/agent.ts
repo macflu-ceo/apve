@@ -1,7 +1,8 @@
 // 고도몰 영업사원 회원 자동 등록 — 가입 시 판매코드(memId)로 '영업사원(groupSno=2)' 회원 생성.
 // 커스텀 API: api.viaelite.co.kr/concierge/agent (AgentController.php)
 const API_BASE = process.env.GODO_SALES_API_URL || "https://api.viaelite.co.kr/concierge/sales";
-const API_KEY = process.env.GODO_SALES_API_KEY || "";
+import { apiKeyFor } from "./apikey";
+const API_KEY = apiKeyFor("agent");
 
 function agentUrl(): string {
   return API_BASE.replace(/\/sales$/, "/agent");
@@ -9,7 +10,7 @@ function agentUrl(): string {
 
 /** 영업사원 회원 생성 (멱등 — 이미 있으면 성공). 실패해도 가입은 막지 않는다. */
 export async function createGodoAgent(code: string, name: string, email?: string): Promise<{ ok: boolean; message?: string }> {
-  if (!API_KEY) return { ok: false, message: "GODO_SALES_API_KEY 미설정" };
+  if (!API_KEY) return { ok: false, message: "고도몰 API 키 미설정" };
   try {
     const url = new URL(agentUrl());
     url.searchParams.set("action", "create");

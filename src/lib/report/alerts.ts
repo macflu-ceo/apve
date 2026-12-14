@@ -44,6 +44,24 @@ export function alertSale(p: { goodsName?: string | null; amount: number; commis
   );
 }
 
+/** 4-1. 멤버십 결제완료 — 승인이 필요한 건만 울린다 */
+export function alertMembershipPaid(p: {
+  name?: string | null; phone?: string | null; memId?: string | null;
+  plan?: string | null; amount?: number; settleKind?: string | null;
+  orderNo?: string | null; approveUrl?: string | null; adminUrl?: string | null;
+}): Promise<void> {
+  const plan = p.plan === "yearly" ? "연 결제" : "월 결제";
+  return fire(
+    `👑 <b>멤버십 결제완료 — 승인 필요</b>\n` +
+    `· ${esc(p.name) || "고객"} · ${esc(p.phone) || "-"}\n` +
+    `· 아이디 <b>${esc(p.memId) || "(미입력)"}</b>\n` +
+    `· ${plan} ${won(p.amount || 0)}원 · ${esc(p.settleKind) || "-"}\n` +
+    `· 주문번호 ${esc(p.orderNo)}\n` +
+    (p.approveUrl ? `\n<a href="${esc(p.approveUrl)}">고도몰에서 승인 · 등급 변경</a>` : "") +
+    (p.adminUrl ? `\n<a href="${esc(p.adminUrl)}">멤버십 명단 열기</a>` : "")
+  );
+}
+
 // 5. 장애 신호 — 같은 지점은 10분에 한 번만 (알림 폭탄 방지, 서버리스에선 best-effort)
 const lastErr = new Map<string, number>();
 export function alertError(where: string, err: unknown): Promise<void> {

@@ -1,7 +1,8 @@
 "use client";
 
 import { useFormState, useFormStatus } from "react-dom";
-import { saveMembershipSetting, SAVE_INIT } from "./actions";
+import { saveMembershipSetting } from "./actions";
+import { SAVE_INIT } from "./state";
 
 function Submit() {
   const { pending } = useFormStatus();

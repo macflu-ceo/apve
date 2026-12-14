@@ -8,7 +8,8 @@
 // 공급가(costPrice)·마진은 내부 운영용이므로 소비자 화면엔 절대 노출 금지.
 
 const API_BASE = process.env.GODO_SALES_API_URL || "https://api.viaelite.co.kr/concierge/sales";
-const API_KEY = process.env.GODO_SALES_API_KEY || "";
+import { apiKeyFor } from "./apikey";
+const API_KEY = apiKeyFor("catalog");
 
 /** catalog 엔드포인트 URL (sales URL에서 경로만 교체) */
 function catalogUrl(): string {
@@ -62,22 +63,28 @@ export interface CatalogResult {
   list: CatalogItem[];
 }
 
-/** 고도몰 상품 카탈로그 조회 */
-export async function fetchCatalog(filters: CatalogFilters = {}): Promise<CatalogResult> {
-  const url = new URL(catalogUrl());
-  if (filters.newDays && filters.newDays > 0) url.searchParams.set("newDays", String(filters.newDays));
-  if (filters.brand) url.searchParams.set("brand", filters.brand);
-  if (filters.tag) url.searchParams.set("tag", filters.tag);
-  if (filters.minMargin && filters.minMargin > 0) url.searchParams.set("minMargin", String(filters.minMargin));
-  if (filters.inStock) url.searchParams.set("inStock", "1");
-  if (filters.sort) url.searchParams.set("sort", filters.sort);
-  url.searchParams.set("limit", String(Math.min(Math.max(filters.limit ?? 50, 1), 200)));
-  url.searchParams.set("page", String(Math.max(filters.page ?? 1, 1)));
+/**
+ * 전체 상품 스냅샷 — 고도몰이 한 번에 내려준다.
+ *
+ * 2026-12-14 부터 고도몰 API 는 요청 파라미터를 일절 받지 않는다(NHN 보안 기준:
+ * 키가 새더라도 외부가 조회 내용을 바꿀 수 없어야 한다). 그래서 브랜드·태그·마진·
+ * 정렬·페이지 나누기는 전부 여기서 한다.
+ *
+ * 한 번 받으면 잠깐 들고 있는다 — 한 번의 대사(對査)에서 수십 번 불리기 때문이다.
+ */
+const SNAPSHOT_TTL_MS = 3 * 60_000;
+let snapCache: { at: number; list: CatalogItem[]; truncated: boolean } | null = null;
 
-  const res = await fetch(url.toString(), {
-    headers: { "X-API-KEY": API_KEY },
-    cache: "no-store",
-  });
+/** 스냅샷이 상한에 걸려 전부가 아닌지 — 이때는 '없다 = 삭제됐다' 로 읽으면 안 된다 */
+export async function catalogTruncated(): Promise<boolean> {
+  await fetchCatalogSnapshot();
+  return snapCache?.truncated ?? false;
+}
+
+export async function fetchCatalogSnapshot(force = false): Promise<CatalogItem[]> {
+  if (!force && snapCache && Date.now() - snapCache.at < SNAPSHOT_TTL_MS) return snapCache.list;
+
+  const res = await fetch(catalogUrl(), { headers: { "X-API-KEY": API_KEY }, cache: "no-store" });
   if (!res.ok) throw new Error(`카탈로그 API 오류 (${res.status})`);
   const data = await res.json();
   if (data?.error) throw new Error(`카탈로그 API: ${data.message || data.error}`);
@@ -85,63 +92,83 @@ export async function fetchCatalog(filters: CatalogFilters = {}): Promise<Catalo
   const list: CatalogItem[] = Array.isArray(data?.list)
     ? data.list.map((r: CatalogItem) => ({ ...r, goodsNo: String(r.goodsNo) }))
     : [];
-
-  return {
-    count: Number(data?.count ?? list.length),
-    page: Number(data?.page ?? filters.page ?? 1),
-    limit: Number(data?.limit ?? filters.limit ?? 50),
-    sort: (data?.sort as CatalogSort) ?? filters.sort ?? "new",
-    list,
-  };
+  snapCache = { at: Date.now(), list, truncated: data?.truncated === true };
+  return list;
 }
 
-/** "국내배송" 검색태그가 달린 상품들의 goodsNo 집합 (페이지 넘겨가며 전부 수집) */
+const SORTERS: Record<CatalogSort, (a: CatalogItem, b: CatalogItem) => number> = {
+  new: (a, b) => (b.regDt ?? "").localeCompare(a.regDt ?? ""),
+  sales: (a, b) => b.salesQty - a.salesQty || (b.regDt ?? "").localeCompare(a.regDt ?? ""),
+  margin: (a, b) => b.marginAmt - a.marginAmt || (b.regDt ?? "").localeCompare(a.regDt ?? ""),
+  priceHigh: (a, b) => b.sellPrice - a.sellPrice,
+  priceLow: (a, b) => a.sellPrice - b.sellPrice,
+};
+
+/**
+ * 상품 카탈로그 조회 — 부르는 쪽은 예전과 똑같다. 거르고 정렬하는 일만 이쪽으로 옮겼다.
+ * 탐색은 예전 서버와 같이 **진열중·판매중** 상품만 본다.
+ */
+export async function fetchCatalog(filters: CatalogFilters = {}): Promise<CatalogResult> {
+  const all = await fetchCatalogSnapshot();
+  const sort: CatalogSort = filters.sort ?? "new";
+  const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
+  const page = Math.max(filters.page ?? 1, 1);
+
+  const brand = (filters.brand ?? "").trim().toLowerCase();
+  const tag = (filters.tag ?? "").trim().toLowerCase();
+  const since =
+    filters.newDays && filters.newDays > 0
+      ? new Date(Date.now() - filters.newDays * 86400_000)
+      : null;
+
+  const rows = all.filter((i) => {
+    if (i.display === false || i.selling === false) return false;
+    if (brand && !(i.brand ?? "").toLowerCase().includes(brand)) return false;
+    if (tag && !(i.searchTag ?? "").toLowerCase().includes(tag)) return false;
+    if (filters.inStock && i.soldOut) return false;
+    if (filters.minMargin && filters.minMargin > 0 && i.marginRate < filters.minMargin) return false;
+    if (since && (!i.regDt || new Date(i.regDt.replace(" ", "T")) < since)) return false;
+    return true;
+  });
+
+  rows.sort(SORTERS[sort]);
+  const slice = rows.slice((page - 1) * limit, page * limit);
+
+  return { count: rows.length, page, limit, sort, list: slice };
+}
+
+/** "국내배송" 검색태그가 달린 상품들의 goodsNo 집합 */
 export async function fetchDomesticGoodsNos(): Promise<Set<string>> {
+  const all = await fetchCatalogSnapshot();
   const set = new Set<string>();
-  for (let page = 1; page <= 30; page++) {
-    const r = await fetchCatalog({ tag: "국내배송", limit: 200, page });
-    for (const i of r.list) {
-      // searchTag(naverTag)에 "국내배송"이 실제로 포함된 것만 (부분일치 오탐 방지)
-      if ((i.searchTag ?? "").includes("국내배송")) set.add(i.goodsNo);
-    }
-    if (r.list.length < 200) break; // 마지막 페이지
+  for (const i of all) {
+    if ((i.searchTag ?? "").includes("국내배송")) set.add(i.goodsNo);
   }
   return set;
 }
 
 /**
- * 등록된 상품을 goodsNo로 정확히 짚어 조회한다 (200개/요청).
+ * 등록된 상품을 goodsNo 로 정확히 짚어 조회한다.
  *
- * 브랜드 목록을 훑는 방식은 상위 몇 페이지 밖에 있는 상품을 영영 못 잡아,
- * 그런 상품의 가격이 등록 당시 값으로 굳어버린다. 이 경로는 등록된 상품만
- * 정확히 조회하므로 요청 수도 훨씬 적다.
+ * 스냅샷에는 **진열·판매 중지 상품도 들어 있다.** 내려간 상품을 '조회 안 됨' 으로
+ * 뭉뚱그리면 API 실패와 구분되지 않아, 플랫폼이 멀쩡한 상품을 잘못 내리는 일이 생긴다.
  *
- * 서버(CatalogController)가 아직 지정 조회를 모르면 goodsNo를 무시하고 엉뚱한
- * 목록을 준다. 요청하지 않은 goodsNo가 섞여 오면 구버전으로 보고 null을 돌려주니,
- * 호출부는 예전 경로로 물러설 수 있다.
+ * 못 찾은 goodsNo 는 Map 에 없다 = 고도몰에서 내려갔다는 뜻이다.
+ * 단 **스냅샷이 상한에 걸려 잘렸으면 null** 을 돌려준다 — 그때의 '없음' 은 믿을 수 없고,
+ * 호출부(homeRefresh)는 null 을 받으면 상품을 내리지 않고 브랜드풀로 물러선다.
  */
-export async function fetchCatalogByGoodsNos(goodsNos: string[]): Promise<Map<string, CatalogItem> | null> {
-  const uniq = Array.from(new Set(goodsNos.map(String).filter(Boolean)));
+export async function fetchCatalogByGoodsNos(
+  goodsNos: string[],
+): Promise<Map<string, CatalogItem> | null> {
+  const want = new Set(goodsNos.map(String).filter(Boolean));
+  const all = await fetchCatalogSnapshot();
+
+  // 스냅샷이 잘렸으면 '없다' 가 '삭제됐다' 를 뜻하지 않는다.
+  // 그대로 넘기면 멀쩡한 상품이 무더기로 내려간다 → null 을 돌려 호출부가 손대지 않게 한다.
+  if (snapCache?.truncated) return null;
   const out = new Map<string, CatalogItem>();
-  for (let i = 0; i < uniq.length; i += 200) {
-    const chunk = uniq.slice(i, i + 200);
-    const url = new URL(catalogUrl());
-    url.searchParams.set("goodsNo", chunk.join(","));
-    url.searchParams.set("limit", "200");
-
-    const res = await fetch(url.toString(), { headers: { "X-API-KEY": API_KEY }, cache: "no-store" });
-    if (!res.ok) throw new Error(`카탈로그 API 오류 (${res.status})`);
-    const data = await res.json();
-    if (data?.error) throw new Error(`카탈로그 API: ${data.message || data.error}`);
-
-    const want = new Set(chunk);
-    const list: CatalogItem[] = Array.isArray(data?.list) ? data.list : [];
-    for (const r of list) {
-      const g = String(r.goodsNo);
-      if (!want.has(g)) return null; // 구버전 — goodsNo 필터를 못 알아들었다
-      out.set(g, { ...r, goodsNo: g });
-    }
-    if (i + 200 < uniq.length) await new Promise((r) => setTimeout(r, 120));
+  for (const i of all) {
+    if (want.has(i.goodsNo)) out.set(i.goodsNo, i);
   }
   return out;
 }

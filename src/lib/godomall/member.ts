@@ -4,7 +4,8 @@
 // 고도몰 관리자에서 "회원 리스트 > 선택 가입 승인" 을 누르는 일을 우리 어드민에서 한다.
 // es_member 의 appFl 을 'y' 로 올리고 approvalDt 를 찍는다.
 const API_BASE = process.env.GODO_SALES_API_URL || "https://api.viaelite.co.kr/concierge/sales";
-const API_KEY = process.env.GODO_SALES_API_KEY || "";
+import { apiKeyFor } from "./apikey";
+const API_KEY = apiKeyFor("member");
 
 function memberUrl(): string {
   return API_BASE.replace(/\/sales$/, "/member");
@@ -32,7 +33,7 @@ export type MemberListResult = {
 };
 
 async function call(params: Record<string, string>): Promise<{ ok: boolean; data?: unknown; message?: string }> {
-  if (!API_KEY) return { ok: false, message: "GODO_SALES_API_KEY 가 설정되지 않았습니다." };
+  if (!API_KEY) return { ok: false, message: "고도몰 API 키가 설정되지 않았습니다." };
   try {
     const url = new URL(memberUrl());
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);

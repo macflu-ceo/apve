@@ -5,6 +5,7 @@
 //
 // code(salesAgentCode) 기준으로 파트너에 귀속시키고, 수수료는 파트너 '등급'의 %로 계산한다.
 
+import { apiKeyFor } from "./apikey";
 import { prisma } from "@/lib/db";
 import { getMarginPercent } from "@/lib/pricing";
 import { getPartnerGrade } from "@/lib/grade";
@@ -34,22 +35,17 @@ export interface GodoSaleRow {
 }
 
 const API_URL = process.env.GODO_SALES_API_URL || "https://api.viaelite.co.kr/concierge/sales";
-const API_KEY = process.env.GODO_SALES_API_KEY || "";
+const API_KEY = apiKeyFor("sales");
 
-/** 고도몰에서 기간별 판매내역을 가져온다. scope=all 이면 취소/반품까지 포함. */
-export async function fetchConciergeSales(
-  from: string,
-  to: string,
-  opts: { code?: string; scope?: "valid" | "all" } = {}
-): Promise<GodoSaleRow[]> {
-  const scope = opts.scope ?? "all";
-  const url = new URL(API_URL);
-  url.searchParams.set("from", from);
-  url.searchParams.set("to", to);
-  url.searchParams.set("scope", scope);
-  if (opts.code) url.searchParams.set("code", opts.code);
-
-  const res = await fetch(url.toString(), {
+/**
+ * 고도몰에서 판매내역을 가져온다.
+ *
+ * 2026-12-14 부터 고도몰 API 는 요청 파라미터를 일절 받지 않는다(NHN 보안 기준).
+ * 서버가 **최근 30일 전체**(취소·반품 포함)를 고정으로 내려주고,
+ * 기간·영업사원·상태로 추리는 일은 받는 쪽에서 한다.
+ */
+export async function fetchConciergeSales(): Promise<GodoSaleRow[]> {
+  const res = await fetch(API_URL, {
     headers: { "X-API-KEY": API_KEY },
     cache: "no-store",
   });
@@ -83,14 +79,15 @@ export interface SyncResult {
 }
 
 /**
- * 기간을 지정해 고도몰 판매내역을 동기화한다.
+ * 고도몰 판매내역을 동기화한다 — 서버가 고정으로 내려주는 **최근 30일**이 대상이다.
+ * 그보다 오래된 기간은 다시 끌어올 수 없다(이미 우리 DB 에 쌓인 것은 그대로 남는다).
  *  · syncKey(orderNo|goodsNo|optionName) 로 중복 없이 upsert
  *  · 미결제(orderStatus 'o%')는 건너뜀
  *  · 취소/반품/교환/환불은 status=canceled 로 반영 (기존에 넣었던 건도 갱신됨)
  *  · 수수료는 파트너 등급 %로 재계산
  */
-export async function syncConciergeSales(from: string, to: string): Promise<SyncResult> {
-  const rows = await fetchConciergeSales(from, to, { scope: "all" });
+export async function syncConciergeSales(): Promise<SyncResult> {
+  const rows = await fetchConciergeSales();
   // 수수료는 공급가 기준이라 판매가에서 마진을 걷어내야 한다. 동기화 내내 같은 값을 쓴다.
   const marginPercent = await getMarginPercent();
 
@@ -105,12 +102,11 @@ export async function syncConciergeSales(from: string, to: string): Promise<Sync
   // 등급 %는 파트너별로 한 번만 조회 (캐시)
   const gradeCache = new Map<string, number>();
 
-  // 골든타임 부스트 이력 (기간과 겹치는 것만)
+  // 골든타임 부스트 이력 — 서버가 내려주는 창(최근 30일)과 겹치는 것만.
+  // 여유를 하루 더 둔다(시차·경계일).
+  const windowFrom = new Date(Date.now() - 31 * 86400_000);
   const boostWindows = await prisma.marginUpWindow.findMany({
-    where: {
-      startAt: { lte: new Date(`${to}T23:59:59+09:00`) },
-      endAt: { gte: new Date(`${from}T00:00:00+09:00`) },
-    },
+    where: { endAt: { gte: windowFrom } },
     select: { startAt: true, endAt: true, productsJson: true },
   });
 
